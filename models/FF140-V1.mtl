@@ -1,0 +1,41 @@
+# FF140-V1 Flexible Feeder Materials (explicit d, no Tr 1.0 bug)
+
+newmtl FF140_Base_Black
+Ka 0.05 0.06 0.08
+Kd 0.102 0.122 0.157
+Ks 0.25 0.25 0.25
+Ns 48.0
+d 1.0
+illum 2
+
+newmtl FF140_Body_Blue
+Ka 0.06 0.12 0.20
+Kd 0.149 0.302 0.471
+Ks 0.35 0.40 0.48
+Ns 64.0
+d 1.0
+illum 2
+
+newmtl FF140_Metal_Silver
+Ka 0.25 0.27 0.30
+Kd 0.796 0.835 0.882
+Ks 0.75 0.78 0.82
+Ns 128.0
+d 1.0
+illum 2
+
+newmtl FF140_Backlight_White
+Ka 0.35 0.38 0.40
+Kd 0.945 0.961 0.976
+Ks 0.15 0.15 0.15
+Ns 24.0
+d 1.0
+illum 2
+
+newmtl FF140_Tray_Clear
+Ka 0.25 0.30 0.35
+Kd 0.886 0.933 0.973
+Ks 0.65 0.75 0.85
+Ns 160.0
+d 0.36
+illum 2

@@ -1,0 +1,57 @@
+# Yamaha YK610XE-10 1:1 SCARA Materials (explicit d 1.0)
+
+newmtl YK_White
+Ka 0.25 0.27 0.30
+Kd 0.91 0.93 0.96
+Ks 0.45 0.48 0.52
+Ns 80.0
+d 1.0
+illum 2
+
+newmtl YK_DarkGray
+Ka 0.08 0.09 0.11
+Kd 0.16 0.19 0.24
+Ks 0.30 0.32 0.36
+Ns 48.0
+d 1.0
+illum 2
+
+newmtl YK_BlueAccent
+Ka 0.05 0.12 0.26
+Kd 0.11 0.31 0.72
+Ks 0.45 0.50 0.60
+Ns 96.0
+d 1.0
+illum 2
+
+newmtl YK_Chrome
+Ka 0.30 0.32 0.35
+Kd 0.82 0.85 0.89
+Ks 0.90 0.92 0.95
+Ns 180.0
+d 1.0
+illum 2
+
+newmtl YK_ConduitBlack
+Ka 0.04 0.04 0.05
+Kd 0.10 0.11 0.13
+Ks 0.22 0.22 0.24
+Ns 32.0
+d 1.0
+illum 2
+
+newmtl YK_PortRed
+Ka 0.20 0.05 0.05
+Kd 0.85 0.18 0.18
+Ks 0.30 0.30 0.30
+Ns 40.0
+d 1.0
+illum 2
+
+newmtl YK_Brass
+Ka 0.25 0.20 0.08
+Kd 0.82 0.66 0.24
+Ks 0.70 0.65 0.35
+Ns 120.0
+d 1.0
+illum 2

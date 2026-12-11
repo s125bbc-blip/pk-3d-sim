@@ -1,0 +1,2183 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>PK 主力機 — 全拆件實體避碰 × 即時補料 × CCD2 預檢排程 3D 模擬</title>
+  <style>
+    :root {
+      --bg: #0b1120;
+      --panel: rgba(15, 23, 42, 0.94);
+      --border: rgba(148, 163, 184, 0.24);
+      --text: #e2e8f0;
+      --muted: #94a3b8;
+      --accent: #38bdf8;
+      --accent-strong: #0ea5e9;
+      --ok: #22c55e;
+      --warn: #f59e0b;
+      --danger: #ef4444;
+      --drawer-w: 406px;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body {
+      width: 100%; height: 100%; overflow: hidden;
+      background: var(--bg); color: var(--text);
+      font-family: "Segoe UI", "Noto Sans TC", system-ui, -apple-system, sans-serif;
+    }
+    #canvas-container { width: 100%; height: 100%; position: relative; cursor: grab; }
+    #canvas-container:active { cursor: grabbing; }
+
+    #drawer-toggle {
+      position: fixed; top: 12px; left: 12px; z-index: 25;
+      display: inline-flex; align-items: center; gap: 6px;
+      padding: 8px 12px; border-radius: 9px;
+      border: 1px solid rgba(56, 189, 248, 0.5);
+      background: rgba(15, 23, 42, 0.92); color: #e0f2fe;
+      font-size: 12px; font-weight: 700; cursor: pointer;
+      box-shadow: 0 6px 20px rgba(0, 0, 0, 0.45);
+      transition: left 0.24s ease, background 0.15s ease;
+    }
+    #drawer-toggle:hover { background: rgba(14, 165, 233, 0.28); }
+    body.drawer-open #drawer-toggle { left: calc(var(--drawer-w) + 18px); }
+
+    #hud {
+      position: fixed; top: 10px; left: 10px;
+      width: var(--drawer-w); max-height: calc(100vh - 20px);
+      overflow-y: auto; background: var(--panel);
+      backdrop-filter: blur(12px); border: 1px solid var(--border);
+      border-radius: 12px; padding: 12px 14px;
+      box-shadow: 0 14px 36px rgba(0, 0, 0, 0.55); z-index: 20;
+      transform: translateX(calc(-100% - 24px));
+      transition: transform 0.24s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+    body.drawer-open #hud { transform: translateX(0); }
+
+    .hud-header {
+      display: flex; align-items: center; justify-content: space-between; gap: 8px;
+      height: 32px; margin-bottom: 8px; padding-bottom: 6px;
+      border-bottom: 1px solid var(--border); flex-wrap: nowrap;
+    }
+    .hud-title {
+      font-size: 13px; font-weight: 700; white-space: nowrap;
+      overflow: hidden; text-overflow: ellipsis;
+    }
+
+    .section-label {
+      display: flex; align-items: center; gap: 6px;
+      font-size: 10px; font-weight: 700; letter-spacing: 0.06em;
+      color: var(--accent); text-transform: uppercase;
+      margin: 8px 0 4px; padding-left: 2px;
+    }
+    .section-label:first-of-type { margin-top: 2px; }
+    .section-label::after {
+      content: ""; flex: 1; height: 1px; background: rgba(56, 189, 248, 0.22);
+    }
+
+    .badge {
+      display: inline-flex; align-items: center; justify-content: center;
+      font-size: 10px; font-weight: 700; padding: 2px 8px; border-radius: 999px;
+      border: 1px solid rgba(56, 189, 248, 0.4);
+      background: rgba(56, 189, 248, 0.16); color: var(--accent);
+      white-space: nowrap; flex-shrink: 0; height: 20px; line-height: 1;
+      font-variant-numeric: tabular-nums;
+    }
+    #fsm-badge { min-width: 142px; }
+    #sel-badge { min-width: 82px; }
+    #dial-step-badge { min-width: 118px; }
+    #collision-badge { min-width: 108px; }
+    .badge.safe { background: rgba(34, 197, 94, 0.16); color: var(--ok); border-color: rgba(34, 197, 94, 0.4); }
+    .badge.warn { background: rgba(245, 158, 11, 0.2); color: var(--warn); border-color: rgba(245, 158, 11, 0.5); }
+    .badge.danger { background: rgba(239, 68, 68, 0.22); color: var(--danger); border-color: rgba(239, 68, 68, 0.55); }
+    .badge.idle { background: rgba(148, 163, 184, 0.14); color: var(--muted); border-color: rgba(148, 163, 184, 0.35); }
+
+    .btn-row { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin-bottom: 6px; }
+    .btn-row-3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 5px; margin-bottom: 6px; }
+
+    button.ctrl {
+      cursor: pointer; border: 1px solid var(--border); border-radius: 7px;
+      padding: 6px 8px; font-size: 11px; font-weight: 600;
+      color: var(--text); background: rgba(30, 41, 59, 0.9);
+      transition: background 0.15s ease, border-color 0.15s ease;
+    }
+    button.ctrl:hover { background: rgba(51, 65, 85, 0.95); border-color: var(--accent); }
+    button.ctrl.active { background: var(--accent-strong); border-color: var(--accent); color: #082f49; }
+    button.ctrl.estop { background: rgba(239, 68, 68, 0.2); border-color: rgba(239, 68, 68, 0.55); color: #fecaca; }
+    button.ctrl.estop.active { background: var(--danger); color: #fff; }
+    button.ctrl.mini { padding: 3px 7px; font-size: 10px; }
+
+    .toggle-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 5px; margin-bottom: 5px; }
+    .check-item {
+      display: flex; align-items: center; gap: 6px; font-size: 11px;
+      padding: 4px 6px; border-radius: 6px;
+      background: rgba(30, 41, 59, 0.55); border: 1px solid var(--border);
+      cursor: pointer; user-select: none;
+    }
+    .check-item input { accent-color: var(--accent); cursor: pointer; }
+
+    .card {
+      background: rgba(15, 23, 42, 0.72); border: 1px solid var(--border);
+      border-radius: 8px; padding: 8px 10px; margin-bottom: 6px;
+    }
+    .card.inspect-card {
+      border-color: rgba(56, 189, 248, 0.45);
+      background: rgba(14, 116, 144, 0.14);
+      min-height: 112px;
+    }
+    .card-head {
+      display: flex; justify-content: space-between; align-items: center; gap: 8px;
+      height: 22px; font-size: 11.5px; font-weight: 700; margin-bottom: 5px;
+    }
+    .control-label { display: flex; justify-content: space-between; align-items: center; font-size: 10.5px; margin-bottom: 2px; }
+    .control-value {
+      font-family: ui-monospace, monospace; color: var(--accent); font-weight: 600;
+      min-width: 52px; text-align: right; font-variant-numeric: tabular-nums;
+    }
+    input[type="range"] { width: 100%; accent-color: var(--accent); cursor: pointer; }
+    .mono {
+      font-family: ui-monospace, monospace; font-size: 10.5px; color: var(--muted);
+      font-variant-numeric: tabular-nums;
+    }
+    #collision-detail {
+      height: 18px; line-height: 18px; white-space: nowrap;
+      overflow: hidden; text-overflow: ellipsis;
+    }
+
+    .inspect-row {
+      display: grid; grid-template-columns: 56px 1fr; align-items: start;
+      font-size: 11px; margin-top: 4px; gap: 8px;
+    }
+    .inspect-k { color: var(--muted); line-height: 1.35; }
+    .inspect-v {
+      color: #f8fafc; font-weight: 600; text-align: right; line-height: 1.35;
+      font-variant-numeric: tabular-nums;
+    }
+    .inspect-v.one-line {
+      height: 16px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+    }
+    .inspect-v.two-line {
+      height: 30px; overflow: hidden; display: -webkit-box;
+      -webkit-line-clamp: 2; -webkit-box-orient: vertical;
+    }
+    .inspect-v.muted { color: var(--muted); font-weight: 500; }
+
+    .stat-table {
+      width: 100%; table-layout: fixed; border-collapse: collapse;
+      font-size: 11px; margin-top: 3px; font-variant-numeric: tabular-nums;
+    }
+    .stat-table th, .stat-table td {
+      padding: 3px 4px; border-bottom: 1px solid rgba(148,163,184,0.14);
+      text-align: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+      height: 22px;
+    }
+    .stat-table th { color: var(--muted); font-size: 10px; font-weight: 600; }
+    .stat-table td:first-child, .stat-table th:first-child { text-align: left; }
+    .num-ok { color: var(--ok); font-weight: 700; font-family: ui-monospace, monospace; font-variant-numeric: tabular-nums; }
+    .num-ng { color: var(--danger); font-weight: 700; font-family: ui-monospace, monospace; font-variant-numeric: tabular-nums; }
+
+    .total-banner {
+      display: flex; justify-content: space-between; align-items: center;
+      margin-top: 6px; padding: 6px 8px; border-radius: 7px; height: 32px;
+      background: rgba(34, 197, 94, 0.14); border: 1px solid rgba(34, 197, 94, 0.4);
+      font-size: 11.5px; font-weight: 700; color: #bbf7d0;
+    }
+    .total-num {
+      font-family: ui-monospace, monospace; font-size: 16px; color: #4ade80;
+      min-width: 44px; text-align: right; font-variant-numeric: tabular-nums;
+    }
+
+    .space-dot {
+      display: inline-block; width: 8px; height: 8px; border-radius: 50%;
+      margin-right: 4px; vertical-align: middle;
+    }
+    .space-dot.free { background: #22c55e; box-shadow: 0 0 6px #22c55e; }
+    .space-dot.active { background: #facc15; box-shadow: 0 0 6px #facc15; }
+    .space-dot.occupied { background: #ef4444; box-shadow: 0 0 6px #ef4444; }
+    .g-grid {
+      display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; margin-top: 5px;
+    }
+    .g-cell {
+      font-family: ui-monospace, monospace; font-size: 10px; font-weight: 700;
+      padding: 3px 4px; border-radius: 5px; text-align: center; height: 22px; line-height: 14px;
+      border: 1px solid rgba(148,163,184,0.22); background: rgba(15,23,42,0.8);
+      font-variant-numeric: tabular-nums;
+    }
+    .g-cell.free { border-color: rgba(34,197,94,0.65); color: #86efac; background: rgba(34,197,94,0.14); }
+    .g-cell.active { border-color: rgba(250,204,21,0.75); color: #fde047; background: rgba(250,204,21,0.16); }
+    .g-cell.occupied { border-color: rgba(239,68,68,0.7); color: #fca5a5; background: rgba(239,68,68,0.16); }
+
+    #stage-log {
+      height: 58px; overflow-y: auto; font-family: ui-monospace, monospace;
+      font-size: 10px; line-height: 1.35; color: #cbd5e1;
+      background: rgba(2, 6, 23, 0.72); border-radius: 6px; padding: 5px 6px; margin-top: 6px;
+    }
+
+    #export-feedback { margin-top: 4px; font-size: 11px; color: var(--ok); height: 16px; line-height: 16px; }
+    #status-bar {
+      position: fixed; right: 12px; bottom: 12px; min-width: 318px; text-align: right;
+      background: var(--panel); border: 1px solid var(--border);
+      border-radius: 8px; padding: 6px 12px; font-size: 11px;
+      font-family: ui-monospace, monospace; color: var(--muted); z-index: 15;
+      font-variant-numeric: tabular-nums;
+    }
+  </style>
+
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+        "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"
+      }
+    }
+  </script>
+</head>
+<body class="drawer-open">
+  <div id="canvas-container"></div>
+
+  <button id="drawer-toggle" type="button" aria-expanded="true" title="快捷鍵 H 或 [ 切換控制欄">
+    <span id="drawer-icon">◀</span>
+    <span id="drawer-label">收合控制欄 [H]</span>
+  </button>
+
+  <aside id="hud" aria-label="PK 主力機控制與物件檢視側欄">
+    <div class="hud-header">
+      <div class="hud-title">PK 主力機 3D 模擬</div>
+      <span class="badge safe" id="fsm-badge">INDEPENDENT 3-ARM</span>
+    </div>
+
+    <!-- 分區 1：排程與統計 -->
+    <div class="section-label">排程與統計</div>
+    <div class="card">
+      <div class="card-head">
+        <span>三臂獨立排程 & OK / NG 統計</span>
+        <span class="badge" id="dial-step-badge">分度 0° (45°/步)</span>
+      </div>
+      <table class="stat-table">
+        <colgroup>
+          <col style="width: 96px;" />
+          <col style="width: 156px;" />
+          <col style="width: 48px;" />
+          <col style="width: 48px;" />
+        </colgroup>
+        <thead>
+          <tr><th>工作站</th><th>當前階段</th><th>OK</th><th>NG</th></tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><span style="color:#38bdf8;">●</span> 手臂 1（左）</td>
+            <td class="mono" id="st-s1">IDLE</td>
+            <td class="num-ok" id="ok-s1">0</td>
+            <td class="num-ng" id="ng-s1">0</td>
+          </tr>
+          <tr>
+            <td><span style="color:#22c55e;">●</span> 手臂 2（上）</td>
+            <td class="mono" id="st-s2">IDLE</td>
+            <td class="num-ok" id="ok-s2">0</td>
+            <td class="num-ng" id="ng-s2">0</td>
+          </tr>
+          <tr>
+            <td><span style="color:#f59e0b;">●</span> 手臂 3（右上）</td>
+            <td class="mono" id="st-s3">IDLE</td>
+            <td class="num-ok" id="ok-s3">0</td>
+            <td class="num-ng" id="ng-s3">0</td>
+          </tr>
+        </tbody>
+      </table>
+      <div class="total-banner">
+        <span>總組裝完成次數（壓合＋轉45°清除）</span>
+        <span class="total-num" id="stat-total-assembled">0</span>
+      </div>
+      <div class="btn-row-3" style="margin-top:6px;">
+        <button id="btn-auto" class="ctrl active" type="button">暫停自動</button>
+        <button id="btn-reset" class="ctrl" type="button">重置與歸零</button>
+        <button id="btn-estop" class="ctrl estop" type="button">E-STOP</button>
+      </div>
+      <div class="control-label"><span>並行倍速</span><span class="control-value" id="val-speed">1.6x</span></div>
+      <input id="sl-speed" type="range" min="0.5" max="3.5" step="0.1" value="1.6" />
+      <div class="control-label" style="margin-top:4px;"><span>隨機 NG 機率</span><span class="control-value" id="val-ngrate">18%</span></div>
+      <input id="sl-ngrate" type="range" min="0" max="60" step="5" value="18" />
+      <div id="stage-log"></div>
+    </div>
+
+    <!-- 分區 2：點選物件即時狀態（實際點擊觸及 3D 物件當下才顯示） -->
+    <div class="section-label">點選物件即時狀態</div>
+    <div class="card inspect-card" id="inspect-panel">
+      <div class="card-head">
+        <span>3D 點擊觸及監控</span>
+        <span class="badge idle" id="sel-badge">未選取</span>
+      </div>
+      <div class="inspect-row"><span class="inspect-k">物件名稱</span><span class="inspect-v one-line muted" id="sel-name">尚未點選（點擊任一 3D 物件）</span></div>
+      <div class="inspect-row"><span class="inspect-k">目前狀態</span><span class="inspect-v one-line muted" id="sel-state">—</span></div>
+      <div class="inspect-row"><span class="inspect-k">執行動作</span><span class="inspect-v two-line muted" id="sel-action">實際點擊觸及 3D 物件當下顯示即時狀態；點擊空白處清除</span></div>
+    </div>
+
+    <!-- 分區 3：模型 / 光圈 / 碰撞控制 -->
+    <div class="section-label">模型／光圈／碰撞控制</div>
+    <div class="card">
+      <div class="card-head">
+        <span>空間 1 / 2 / 3 狀態光圈</span>
+        <span class="mono" style="font-size:10px;"><span class="space-dot free"></span>空位 <span class="space-dot active"></span>執行 <span class="space-dot occupied"></span>占用</span>
+      </div>
+      <div class="control-label">
+        <span>光圈大小倍率</span>
+        <span class="control-value" id="val-halo-scale">1.25x</span>
+      </div>
+      <input id="sl-halo-scale" type="range" min="0.6" max="2.0" step="0.05" value="1.25" />
+      <div class="toggle-grid" style="margin-top:5px;">
+        <label class="check-item"><input id="chk-halos" type="checkbox" checked /> 顯示空間光圈</label>
+        <label class="check-item"><input id="chk-halo-labels" type="checkbox" checked /> 顯示光圈名稱</label>
+      </div>
+      <table class="stat-table" style="margin-top:4px;">
+        <colgroup>
+          <col style="width: 96px;" />
+          <col style="width: 126px;" />
+          <col style="width: 126px;" />
+        </colgroup>
+        <thead>
+          <tr><th>工作站</th><th>空間1·夾頭</th><th>空間2·CCD2</th></tr>
+        </thead>
+        <tbody>
+          <tr><td>S1（左）</td><td id="sp1-s1">—</td><td id="sp2-s1">—</td></tr>
+          <tr><td>S2（上）</td><td id="sp1-s2">—</td><td id="sp2-s2">—</td></tr>
+          <tr><td>S3（右上）</td><td id="sp1-s3">—</td><td id="sp2-s3">—</td></tr>
+        </tbody>
+      </table>
+      <div class="mono" style="margin-top:5px;">空間3·45°格位（G1~G8 獨立追蹤）：</div>
+      <div class="g-grid" id="space3-grid"></div>
+    </div>
+
+    <div class="card">
+      <div class="card-head">
+        <span>CCD1 高度 & 全拆件實體碰撞</span>
+        <span class="badge safe" id="collision-badge">SAFE (0碰撞)</span>
+      </div>
+      <div class="control-label">
+        <span>CCD1 高度 Z（可向上抬升避碰）</span>
+        <span class="control-value" id="val-ccd1z">80.0 cm</span>
+      </div>
+      <div style="display:flex; gap:6px; align-items:center; margin-bottom:4px;">
+        <input id="sl-ccd1z" type="range" min="60" max="105" step="1" value="80" />
+        <button id="btn-ccd1-up" class="ctrl mini" type="button" style="white-space:nowrap;">+5cm 上移</button>
+      </div>
+      <div class="mono" id="collision-detail">全拆件幾何碰撞監控中（不渲染方塊框）...</div>
+      <div class="toggle-grid" style="margin-top:6px;">
+        <label class="check-item"><input id="chk-vib" type="checkbox" checked /> 震動盤翻面微震</label>
+        <label class="check-item"><input id="chk-fov" type="checkbox" checked /> CCD1 視野覆蓋</label>
+        <label class="check-item"><input type="checkbox" data-vis="chassis" checked /> 下層機箱</label>
+      </div>
+    </div>
+
+    <button id="btn-export" type="button" class="ctrl" style="width:100%;">匯出完整模擬狀態 JSON</button>
+    <div id="export-feedback"></div>
+  </aside>
+
+  <div id="status-bar">Loading PK Main Unit...</div>
+
+  <script type="module">
+    import * as THREE from 'three';
+    import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+    import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+    import { MTLLoader } from 'three/addons/loaders/MTLLoader.js';
+    import { OBJLoader } from 'three/addons/loaders/OBJLoader.js';
+
+    // === 1. 場景與渲染器 ===
+    const container = document.getElementById('canvas-container');
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color(0x0b1120);
+    scene.fog = new THREE.Fog(0x0b1120, 26, 74);
+
+    const camera = new THREE.PerspectiveCamera(44, window.innerWidth / window.innerHeight, 0.05, 180);
+    camera.position.set(0.2, 8.4, 9.8);
+
+    const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    renderer.setSize(window.innerWidth, window.innerHeight);
+    renderer.shadowMap.enabled = true;
+    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    renderer.toneMappingExposure = 1.06;
+    container.appendChild(renderer.domElement);
+
+    const pmrem = new THREE.PMREMGenerator(renderer);
+    const envRT = pmrem.fromScene(new RoomEnvironment(), 0.04);
+    scene.environment = envRT.texture;
+    pmrem.dispose();
+
+    const controls = new OrbitControls(camera, renderer.domElement);
+    controls.enableDamping = true;
+    controls.dampingFactor = 0.06;
+    controls.target.set(0, 3.2, 0);
+    controls.minDistance = 2.0;
+    controls.maxDistance = 42;
+
+    scene.add(new THREE.HemisphereLight(0xe0f2fe, 0x1e293b, 0.95));
+    const dirLight = new THREE.DirectionalLight(0xffffff, 1.55);
+    dirLight.position.set(10, 16, 10);
+    dirLight.castShadow = true;
+    dirLight.shadow.mapSize.set(2048, 2048);
+    dirLight.shadow.camera.left = -9; dirLight.shadow.camera.right = 9;
+    dirLight.shadow.camera.top = 9; dirLight.shadow.camera.bottom = -9;
+    scene.add(dirLight);
+
+    const floor = new THREE.Mesh(
+      new THREE.PlaneGeometry(60, 60),
+      new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.88, metalness: 0.12 })
+    );
+    floor.rotation.x = -Math.PI / 2;
+    floor.receiveShadow = true;
+    scene.add(floor);
+
+    const gridHelper = new THREE.GridHelper(26, 52, 0x38bdf8, 0x1e293b);
+    gridHelper.position.y = 0.005;
+    scene.add(gridHelper);
+
+    // === 2. 單位、貼面基準與 1:1 Yamaha YK610XE-10 規格 ===
+    const CM_TO_WORLD = 0.03;
+    const CHASSIS_MM_TO_CM = 0.1;
+    let DECK_Z_CM = 102.0;
+
+    // 18 x 12 x 8.5 mm = 1.8 x 1.2 x 0.85 cm
+    const PART_OD_CM = 1.8, PART_ID_CM = 1.2, PART_H_CM = 0.85;
+    const getPartCenterZ = (surfTopZ, layer = 0) => surfTopZ + layer * PART_H_CM + PART_H_CM / 2;
+
+    // FF140-V1 柔性振動盤 1:1 規格（mm × 0.1 -> 場景 cm）
+    const FF140_V1_SPEC = {
+      model: 'FF140-V1',
+      outerLenCm: 17.4,        // 174 mm
+      outerWidCm: 12.4,        // 124 mm
+      totalHeightCm: 10.35,    // 103.5 mm
+      innerLenCm: 12.09,       // 料盤內部長 120.9 mm
+      innerWidCm: 10.19,       // 料盤內部寬 101.9 mm
+      floorZCm: 7.35,          // 總高 10.35 cm - 透明圍框高 3.00 cm = 內底面 7.35 cm
+      rimHeightCm: 3.00,
+      mountHoleXCm: 16.0,      // 底部安裝孔距 160 mm
+      mountHoleYCm: 10.6,      // 底部安裝孔距 106 mm
+      wallClearMarginCm: 0.35, // 料件外緣距透明內壁最小安全淨距（防穿模）
+      ccd1FovLenCm: 13.2,      // CCD1 視野覆蓋長（完全包覆 12.09 cm）
+      ccd1FovWidCm: 11.3       // CCD1 視野覆蓋寬（完全包覆 10.19 cm）
+    };
+
+    const SURFACE_TOP_Z = {
+      vibTrayTop: FF140_V1_SPEC.floorZCm, // FF140-V1 料盤背光內底面 7.35 cm（零穿模、零滯空）
+      ccd2GlassTop: 9.85,    // 桌上二號 CCD 光學檢測窗頂面
+      indexPocketTop: 13.05, // 中央分度盤治具頂面
+      ngBinFloorTop: 1.5
+    };
+
+    const SCARA_SPEC = {
+      L1: 33.5, L2: 27.5, rMin: 15.9, rMax: 61.0,
+      j1Lim: 134, j2Lim: 152,
+      j1Z: 13.0, j2RelZ: 8.5, suctionBaseZ: 19.2, gripperHeight: 4.2,
+      maxOuterR: 33.0, baseLen: 17.6, baseWid: 16.9, zStroke: 20.0
+    };
+
+    const STATIONS_CFG = [
+      {
+        id: 'S1', idx: 0, label: '手臂 1（左）', color: 0x38bdf8, targetLayer: 0, slotAngleIdx: 3, // 135°
+        arm: { x: -54, y: -6, rotZ: -2.80 },
+        vib: { x: -78, y: -26, rotZ: 0 },
+        feeder: { x: -78, y: 8, rotZ: -Math.PI / 2 },
+        ccd2: { x: -46, y: -42 },
+        ng: { x: -78, y: -56 },
+        pocketWorld: { x: -13.435, y: 13.435 },
+        safeZOffset: 0.0
+      },
+      {
+        id: 'S2', idx: 1, label: '手臂 2（上）', color: 0x22c55e, targetLayer: 1, slotAngleIdx: 2, // 90°
+        arm: { x: -10, y: 56, rotZ: 2.05 },
+        vib: { x: -32, y: 80, rotZ: Math.PI / 2 },
+        feeder: { x: 2, y: 80, rotZ: Math.PI },
+        ccd2: { x: -46, y: 42 },
+        ng: { x: -64, y: 76 },
+        pocketWorld: { x: 0.0, y: 19.0 },
+        safeZOffset: 0.6
+      },
+      {
+        id: 'S3', idx: 2, label: '手臂 3（右上）', color: 0xf59e0b, targetLayer: 2, slotAngleIdx: 1, // 45°
+        arm: { x: 58, y: 26, rotZ: 0.52 },
+        vib: { x: 82, y: 52, rotZ: 0 },
+        feeder: { x: 82, y: 82, rotZ: -Math.PI / 2 },
+        ccd2: { x: 52, y: 62 },
+        ng: { x: 56, y: 80 },
+        pocketWorld: { x: 13.435, y: 13.435 },
+        safeZOffset: 1.2
+      }
+    ];
+
+    const PRESS_SLOT_ANGLE_IDX = 0;  // 0° 氣壓缸壓合
+    const UNLOAD_SLOT_ANGLE_IDX = 7; // -45° 出料自動清除
+
+    const machineRoot = new THREE.Group();
+    machineRoot.rotation.x = -Math.PI / 2;
+    machineRoot.scale.setScalar(CM_TO_WORLD);
+    scene.add(machineRoot);
+
+    const chassisGroup = new THREE.Group();
+    machineRoot.add(chassisGroup);
+    const upperDeckRoot = new THREE.Group();
+    upperDeckRoot.position.set(0, 0, DECK_Z_CM);
+    machineRoot.add(upperDeckRoot);
+
+    const visMap = { chassis: chassisGroup };
+    const clickableRoots = []; // 支援 3D Raycaster 點擊的物件集合
+
+    function registerInspectable(obj, info) {
+      obj.userData.inspectInfo = info;
+      obj.traverse((c) => {
+        if (c.isMesh) c.userData.inspectInfo = info;
+      });
+      clickableRoots.push(obj);
+    }
+
+    // === 2.5 空間 1 / 2 / 3 狀態光圈與名稱標籤工廠（綠=空位 / 黃=執行中 / 紅=占用中） ===
+    const SPACE_STYLE = {
+      FREE:     { hex: 0x22c55e, css: '#22c55e', bg: 'rgba(6, 78, 59, 0.90)',   border: '#4ade80', label: '空位',   cls: 'free' },
+      ACTIVE:   { hex: 0xfacc15, css: '#facc15', bg: 'rgba(113, 63, 18, 0.92)', border: '#fde047', label: '執行中', cls: 'active' },
+      OCCUPIED: { hex: 0xef4444, css: '#ef4444', bg: 'rgba(127, 29, 29, 0.92)', border: '#f87171', label: '占用中', cls: 'occupied' }
+    };
+
+    const allSpaceHalos = [];
+
+    function makeHaloLabelTexture(title, statusKey) {
+      const st = SPACE_STYLE[statusKey];
+      const canvas = document.createElement('canvas');
+      canvas.width = 512;
+      canvas.height = 128;
+      const ctx = canvas.getContext('2d');
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+      // Rounded high-contrast badge pill
+      const r = 24, x = 8, y = 14, w = 496, h = 100;
+      ctx.beginPath();
+      ctx.moveTo(x + r, y); ctx.lineTo(x + w - r, y);
+      ctx.quadraticCurveTo(x + w, y, x + w, y + r); ctx.lineTo(x + w, y + h - r);
+      ctx.quadraticCurveTo(x + w, y + h, x + w - r, y + h); ctx.lineTo(x + r, y + h);
+      ctx.quadraticCurveTo(x, y + h, x, y + h - r); ctx.lineTo(x, y + r);
+      ctx.quadraticCurveTo(x, y, x + r, y); ctx.closePath();
+      ctx.fillStyle = st.bg;
+      ctx.fill();
+      ctx.lineWidth = 6;
+      ctx.strokeStyle = st.border;
+      ctx.stroke();
+
+      // Status LED dot
+      ctx.beginPath();
+      ctx.arc(46, 64, 15, 0, Math.PI * 2);
+      ctx.fillStyle = st.css;
+      ctx.fill();
+
+      // Clear bold title + state text
+      ctx.font = 'bold 42px "Segoe UI", "Noto Sans TC", sans-serif';
+      ctx.fillStyle = '#f8fafc';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(`${title}｜${st.label}`, 72, 66);
+
+      const tex = new THREE.CanvasTexture(canvas);
+      tex.colorSpace = THREE.SRGBColorSpace;
+      tex.needsUpdate = true;
+      return tex;
+    }
+
+    function createSpaceHalo({ id, title, innerR, outerR, labelOffset = [0, 0, 6.2], labelSize = [15.5, 3.9] }) {
+      const root = new THREE.Group();
+      const ringWrap = new THREE.Group();
+      root.add(ringWrap);
+
+      const fillGeo = new THREE.RingGeometry(innerR, outerR, 48);
+      const fillMat = new THREE.MeshBasicMaterial({
+        color: SPACE_STYLE.FREE.hex, transparent: true, opacity: 0.56,
+        side: THREE.DoubleSide, depthWrite: false
+      });
+      const fillMesh = new THREE.Mesh(fillGeo, fillMat);
+      fillMesh.renderOrder = 3;
+      ringWrap.add(fillMesh);
+
+      const outerGeo = new THREE.RingGeometry(outerR, outerR + 0.52, 48);
+      const outerMat = new THREE.MeshBasicMaterial({
+        color: SPACE_STYLE.FREE.hex, transparent: true, opacity: 0.96,
+        side: THREE.DoubleSide, depthWrite: false
+      });
+      const outerMesh = new THREE.Mesh(outerGeo, outerMat);
+      outerMesh.renderOrder = 4;
+      ringWrap.add(outerMesh);
+
+      const innerGeo = new THREE.RingGeometry(Math.max(0.2, innerR - 0.38), innerR, 48);
+      const innerMat = new THREE.MeshBasicMaterial({
+        color: SPACE_STYLE.FREE.hex, transparent: true, opacity: 0.88,
+        side: THREE.DoubleSide, depthWrite: false
+      });
+      const innerMesh = new THREE.Mesh(innerGeo, innerMat);
+      innerMesh.renderOrder = 4;
+      ringWrap.add(innerMesh);
+
+      const textures = {
+        FREE: makeHaloLabelTexture(title, 'FREE'),
+        ACTIVE: makeHaloLabelTexture(title, 'ACTIVE'),
+        OCCUPIED: makeHaloLabelTexture(title, 'OCCUPIED')
+      };
+      const spriteMat = new THREE.SpriteMaterial({
+        map: textures.FREE, transparent: true, depthTest: false, depthWrite: false
+      });
+      const sprite = new THREE.Sprite(spriteMat);
+      sprite.position.set(labelOffset[0], labelOffset[1], labelOffset[2]);
+      sprite.scale.set(labelSize[0], labelSize[1], 1);
+      sprite.renderOrder = 10;
+      root.add(sprite);
+
+      const halo = {
+        id, title, root, ringWrap, fillMesh, outerMesh, innerMesh, sprite,
+        fillMat, outerMat, innerMat, spriteMat, textures,
+        baseLabelSize: labelSize,
+        status: 'FREE',
+        setStatus(nextStatus, pulse = 1.0) {
+          const st = SPACE_STYLE[nextStatus] || SPACE_STYLE.FREE;
+          if (this.status !== nextStatus) {
+            this.status = nextStatus;
+            this.fillMat.color.setHex(st.hex);
+            this.outerMat.color.setHex(st.hex);
+            this.innerMat.color.setHex(st.hex);
+            this.spriteMat.map = this.textures[nextStatus] || this.textures.FREE;
+            this.spriteMat.needsUpdate = true;
+          }
+          const baseScale = state.haloScale;
+          const s = nextStatus === 'ACTIVE' ? baseScale * pulse : baseScale;
+          this.ringWrap.scale.set(s, s, 1);
+          this.fillMat.opacity = nextStatus === 'ACTIVE' ? 0.62 : (nextStatus === 'OCCUPIED' ? 0.56 : 0.48);
+        },
+        applyVisibility() {
+          this.ringWrap.visible = state.showHalos;
+          this.sprite.visible = state.showHalos && state.showHaloLabels;
+          const ls = 0.98 + state.haloScale * 0.34;
+          this.sprite.scale.set(this.baseLabelSize[0] * ls, this.baseLabelSize[1] * ls, 1);
+        },
+        dispose() {
+          fillGeo.dispose(); outerGeo.dispose(); innerGeo.dispose();
+          fillMat.dispose(); outerMat.dispose(); innerMat.dispose();
+          spriteMat.dispose();
+          Object.values(textures).forEach((t) => t.dispose());
+        }
+      };
+      allSpaceHalos.push(halo);
+      return halo;
+    }
+
+    function applyHaloSettings() {
+      for (const h of allSpaceHalos) {
+        h.applyVisibility();
+        h.setStatus(h.status, 1.0);
+      }
+    }
+
+    // === 3. 中央 8 工位分度盤（空間 3：8 個獨立 45° 格位） ===
+    const indexTableGroup = new THREE.Group();
+    upperDeckRoot.add(indexTableGroup);
+    const indexRotor = new THREE.Group();
+    indexRotor.position.z = 11.2;
+    indexTableGroup.add(indexRotor);
+
+    const dialSlots = Array.from({ length: 8 }, (_, k) => ({
+      id: k, label: `G${k + 1}`, parts: [], bonded: false, claimedBy: null, status: 'FREE', halo: null
+    }));
+    function getSlotAtWorldAngleIdx(worldIdx) {
+      return dialSlots[((worldIdx + state.dialStep) % 8 + 8) % 8];
+    }
+
+    function buildCentralIndexTable() {
+      const matBase = new THREE.MeshStandardMaterial({ color: 0x334155, metalness: 0.65, roughness: 0.35 });
+      const matDisk = new THREE.MeshStandardMaterial({ color: 0x94a3b8, metalness: 0.78, roughness: 0.25 });
+      const matPocket = new THREE.MeshStandardMaterial({ color: 0x0ea5e9, metalness: 0.45, roughness: 0.35 });
+
+      const base = new THREE.Mesh(new THREE.BoxGeometry(52, 52, 10), matBase);
+      base.position.z = 5; base.castShadow = true; base.receiveShadow = true;
+      indexTableGroup.add(base);
+
+      const disk = new THREE.Mesh(new THREE.CylinderGeometry(25, 25, 2.4, 48), matDisk);
+      disk.rotation.x = Math.PI / 2; disk.castShadow = true; disk.receiveShadow = true;
+      indexRotor.add(disk);
+
+      const gridEl = document.getElementById('space3-grid');
+      gridEl.innerHTML = '';
+
+      for (let k = 0; k < 8; k++) {
+        const a = k * (Math.PI / 4);
+        const px = Math.cos(a) * 19.0;
+        const py = Math.sin(a) * 19.0;
+        const p = new THREE.Mesh(new THREE.CylinderGeometry(2.1, 2.1, 0.8, 20), matPocket);
+        p.rotation.x = Math.PI / 2;
+        p.position.set(px, py, 1.45);
+        indexRotor.add(p);
+
+        // 空間 3：每 45° 格位各自獨立追蹤光圈（外徑加大 2.6~4.8 cm）與外擴名稱標籤
+        const halo = createSpaceHalo({
+          id: `space3_g${k + 1}`,
+          title: `空間3·G${k + 1}`,
+          innerR: 2.6, outerR: 4.8,
+          labelOffset: [Math.cos(a) * 5.2, Math.sin(a) * 5.2, 5.2],
+          labelSize: [12.5, 3.2]
+        });
+        halo.root.position.set(px, py, 1.92);
+        indexRotor.add(halo.root);
+        dialSlots[k].halo = halo;
+
+        registerInspectable(halo.ringWrap, {
+          id: `space3_g${k + 1}`,
+          name: `空間 3 — 45° 分度格位 G${k + 1}`,
+          getState: () => {
+            const sl = dialSlots[k];
+            const zh = SPACE_STYLE[sl.status]?.label || sl.status;
+            return `${zh}｜疊放 ${sl.parts.length}/3 層${sl.bonded ? '（已壓合）' : ''}`;
+          },
+          getAction: () => {
+            const sl = dialSlots[k];
+            if (state.dialRotating) return '隨分度盤同步旋轉 +45° 中';
+            if (sl.claimedBy) return `已鎖定由 ${sl.claimedBy} 執行放料疊放`;
+            if (sl.bonded) return '已完成 3 層壓合，等待轉入 -45° 出料清除';
+            return sl.parts.length === 0 ? '空治具格位，可接受 S1 第一層放料' : `承載 ${sl.parts.length} 層料件，等待下一站疊放或壓合`;
+          }
+        });
+
+        const cell = document.createElement('div');
+        cell.className = 'g-cell free';
+        cell.id = `sp3-g${k + 1}`;
+        cell.textContent = `G${k + 1}:0/3`;
+        gridEl.appendChild(cell);
+      }
+
+      const unloadRing = new THREE.Mesh(
+        new THREE.RingGeometry(2.4, 3.0, 24),
+        new THREE.MeshBasicMaterial({ color: 0x22c55e, side: THREE.DoubleSide })
+      );
+      unloadRing.position.set(13.435, -13.435, 13.15);
+      indexTableGroup.add(unloadRing);
+
+      registerInspectable(base, {
+        id: 'indexTable',
+        name: '中央 8 工位分度盤（空間 3 載台）',
+        getState: () => state.dialRotating ? '分度旋轉中 (+45°)' : `定位鎖定 (${(state.dialStep * 45) % 360}°)`,
+        getAction: () => {
+          const occupied = dialSlots.filter((s) => s.parts.length > 0).length;
+          return state.dialRotating
+            ? `順時針步進 45°，帶動盤上 ${occupied} 組治具與空間 3 光圈同步旋轉`
+            : `鎖定分度位置，8 個 45° 格位各自獨立追蹤狀態（目前 ${occupied} 格有料）`;
+        }
+      });
+    }
+    buildCentralIndexTable();
+
+    // === 4. 右側氣壓缸壓合機構 ===
+    const pressGroup = new THREE.Group();
+    upperDeckRoot.add(pressGroup);
+    const pressPistonGroup = new THREE.Group();
+    const PRESS_TOP_Z = 34.0;
+    const PRESS_DOWN_Z = SURFACE_TOP_Z.indexPocketTop + 3 * PART_H_CM;
+    let pressHeadMat = null;
+
+    function buildPneumaticPress() {
+      const matBody = new THREE.MeshStandardMaterial({ color: 0x475569, metalness: 0.7, roughness: 0.32 });
+      const matCyl = new THREE.MeshStandardMaterial({ color: 0xf97316, metalness: 0.55, roughness: 0.3 });
+      const matRod = new THREE.MeshStandardMaterial({ color: 0xe2e8f0, metalness: 0.9, roughness: 0.15 });
+      pressHeadMat = new THREE.MeshStandardMaterial({ color: 0xf59e0b, emissive: 0xd97706, emissiveIntensity: 0.25 });
+
+      const col = new THREE.Mesh(new THREE.BoxGeometry(14, 18, 46), matBody);
+      col.position.set(38, 0, 23); col.castShadow = true; col.receiveShadow = true;
+      pressGroup.add(col);
+      const arm = new THREE.Mesh(new THREE.BoxGeometry(28, 14, 9), matBody);
+      arm.position.set(27, 0, 41.5); arm.castShadow = true;
+      pressGroup.add(arm);
+      const cyl = new THREE.Mesh(new THREE.CylinderGeometry(4.2, 4.2, 16, 24), matCyl);
+      cyl.rotation.x = Math.PI / 2; cyl.position.set(19, 0, 52); cyl.castShadow = true;
+      pressGroup.add(cyl);
+
+      const rod = new THREE.Mesh(new THREE.CylinderGeometry(1.4, 1.4, 24, 20), matRod);
+      rod.rotation.x = Math.PI / 2; rod.position.z = 14;
+      pressPistonGroup.add(rod);
+      const head = new THREE.Mesh(new THREE.CylinderGeometry(3.2, 3.2, 2.2, 24), pressHeadMat);
+      head.rotation.x = Math.PI / 2; head.position.z = 1.1;
+      pressPistonGroup.add(head);
+      pressPistonGroup.position.set(19, 0, PRESS_TOP_Z);
+      pressGroup.add(pressPistonGroup);
+
+      registerInspectable(pressGroup, {
+        id: 'press',
+        name: '氣壓缸壓合機構（0° 工位）',
+        getState: () => ({ DOWN: '下壓中', HOLD: '保壓壓合結合', UP: '復歸上升中', DONE: '上位待機' }[state.pressPhase] || '待機'),
+        getAction: () => ({
+          DOWN: `壓頭自 ${PRESS_TOP_Z}cm 下壓至 3 層頂面 ${PRESS_DOWN_Z.toFixed(1)}cm`,
+          HOLD: '施加壓合力使 3 層環形料件結合為一體化成品',
+          UP: '完成結合，氣壓缸復歸至安全上位',
+          DONE: `等待 3 層疊放治具轉入 0° 工位（已累計壓合 ${state.totalAssembled} 組）`
+        }[state.pressPhase] || '待機')
+      });
+    }
+    buildPneumaticPress();
+
+    // === 5. 環形料件幾何（18 × 12 × 8.5 mm） ===
+    function createRingGeo() {
+      const shape = new THREE.Shape();
+      shape.absarc(0, 0, PART_OD_CM / 2, 0, Math.PI * 2, false);
+      const hole = new THREE.Path();
+      hole.absarc(0, 0, PART_ID_CM / 2, 0, Math.PI * 2, true);
+      shape.holes.push(hole);
+      const geo = new THREE.ExtrudeGeometry(shape, { depth: PART_H_CM, bevelEnabled: false, curveSegments: 24 });
+      geo.center();
+      return geo;
+    }
+    const sharedRingGeo = createRingGeo();
+
+    // === 6. 精準無夾緊 IK ===
+    function quinticEase(t) {
+      const c = Math.max(0, Math.min(1, t));
+      return c * c * c * (c * (c * 6 - 15) + 10);
+    }
+
+    function solveStationIK(stCfg, worldX, worldY) {
+      const dx = worldX - stCfg.arm.x;
+      const dy = worldY - stCfg.arm.y;
+      const cosR = Math.cos(-stCfg.arm.rotZ), sinR = Math.sin(-stCfg.arm.rotZ);
+      const lx = dx * cosR - dy * sinR;
+      const ly = dx * sinR + dy * cosR;
+      const r = THREE.MathUtils.clamp(Math.hypot(lx, ly), SCARA_SPEC.rMin + 0.1, SCARA_SPEC.rMax - 0.1);
+      const cosJ2 = THREE.MathUtils.clamp((r * r - SCARA_SPEC.L1 ** 2 - SCARA_SPEC.L2 ** 2) / (2 * SCARA_SPEC.L1 * SCARA_SPEC.L2), -1, 1);
+      const j2Rad = Math.acos(cosJ2);
+      const phi = Math.atan2(-lx, ly);
+      const beta = Math.atan2(SCARA_SPEC.L2 * Math.sin(j2Rad), SCARA_SPEC.L1 + SCARA_SPEC.L2 * Math.cos(j2Rad));
+      let j1Deg = THREE.MathUtils.radToDeg(phi - beta);
+      while (j1Deg > 180) j1Deg -= 360;
+      while (j1Deg < -180) j1Deg += 360;
+      return { j1: j1Deg, j2: THREE.MathUtils.radToDeg(j2Rad) };
+    }
+
+    // === 7. 三臂各自獨立狀態機與空間驅動排程（不互等、只等目標空間、CCD1 正向立即吸取） ===
+    const stationRuntimes = [];
+    let modelsReady = false;
+
+    const STAGE_LABELS_ZH = {
+      IDLE: '空間就緒，依序檢查 CCD1 與可用空間',
+      VIB_FLIP: 'CCD1 檢出反面 -> 驅動 FF140-V1 水平翻面至正面',
+      MOVE_TO_VIB: 'CCD1 確認正向 -> 立即移至 FF140-V1 料件正上方',
+      DESCEND_VIB: 'Z 軸下降對準 FF140-V1 內底面料件',
+      PICK_VIB: '真空夾頭吸取正面料件並立即補入新隨機料件',
+      ASCEND_VIB: '攜帶料件垂直回升至 Safe Z',
+      MOVE_TO_CCD2: '移至空間 2（二號 CCD 中心）正上方',
+      DESCEND_CCD2: '垂直下降放置於二號 CCD 光學檢測窗',
+      CCD2_INSPECT: '空間 2（二號 CCD）執行表面瑕疵 OK/NG 判斷',
+      ASCEND_FROM_CCD2_EMPTY: '抬升夾頭避開二號 CCD 視野（等待空間 3 空位）',
+      WAIT_SPACE3: '已完成空間 2 預檢 (OK)，僅等待空間 3 (45°格位) 轉為空位',
+      DESCEND_PICK_CCD2: '空間 3 空位就緒 -> 下降吸取空間 2 已驗證 OK 料件',
+      PICK_CCD2: '真空夾頭吸取空間 2 料件',
+      ASCEND_CCD2: '攜帶已判定料件垂直回升至 Safe Z',
+      MOVE_TO_NG: '維持 Safe Z 移至 NG 區正上方',
+      NG_AIR_DROP: '高空直接開真空釋放 NG 料件（Z 軸不下壓）',
+      MOVE_TO_INDEX: 'Safe Z 移至空間 3 指定 45° 格位正上方',
+      DESCEND_INDEX: '下降至疊放高度貼合放料',
+      PLACE_INDEX: '將料件 attach() 綁定至空間 3 對應 45° 格位',
+      ASCEND_INDEX: '先垂直向上抬升至 Safe Z',
+      MOVE_TO_PARK: '完成放料退避，隨即釋放空間 1 檢查 CCD1 繼續作業'
+    };
+
+    const ARM_STAGE_DUR = {
+      VIB_FLIP: 0.36,
+      MOVE_TO_VIB: 0.44,
+      DESCEND_VIB: 0.24,
+      PICK_VIB: 0.12,
+      ASCEND_VIB: 0.24,
+      MOVE_TO_CCD2: 0.44,
+      DESCEND_CCD2: 0.24,
+      CCD2_INSPECT: 0.32,
+      ASCEND_FROM_CCD2_EMPTY: 0.22,
+      DESCEND_PICK_CCD2: 0.22,
+      PICK_CCD2: 0.12,
+      ASCEND_CCD2: 0.22,
+      MOVE_TO_NG: 0.44,
+      NG_AIR_DROP: 0.32,
+      MOVE_TO_INDEX: 0.42,
+      DESCEND_INDEX: 0.22,
+      PLACE_INDEX: 0.12,
+      ASCEND_INDEX: 0.22,
+      MOVE_TO_PARK: 0.34
+    };
+
+    const DIAL_PHYSICAL_STAGES = new Set(['MOVE_TO_INDEX', 'DESCEND_INDEX', 'PLACE_INDEX', 'ASCEND_INDEX', 'MOVE_TO_PARK']);
+
+    const state = {
+      drawerOpen: true,
+      mode: 'AUTO',
+      estop: false,
+      speed: 1.6,
+      ngRate: 0.18,
+      showVib: true,
+      showFov: true,
+      showHalos: true,
+      showHaloLabels: true,
+      haloScale: 1.25,
+      ccd1Z: 80.0,         // 預設 80 cm（翻轉底面 70.7 cm，安全高於 1:1 YK610XE-10 蛇管 60.6 cm）
+      dialRotating: false,
+      dialStep: 0,
+      dialProgress: 0,
+      dialStartAngle: 0,
+      dialEndAngle: 0,
+      dialCurAngle: 0,
+      pressPhase: 'DONE',
+      pressTimer: 0,
+      totalAssembled: 0,
+      collisionCount: 0,
+      selectedInfo: null,
+      simTime: 0,
+      logs: []
+    };
+
+    const elFsmBadge = document.getElementById('fsm-badge');
+    const elDialBadge = document.getElementById('dial-step-badge');
+    const elTotalAssembled = document.getElementById('stat-total-assembled');
+    const elCollisionBadge = document.getElementById('collision-badge');
+    const elCollisionDetail = document.getElementById('collision-detail');
+    const elStageLog = document.getElementById('stage-log');
+    const elStatusBar = document.getElementById('status-bar');
+    const elSelBadge = document.getElementById('sel-badge');
+    const elSelName = document.getElementById('sel-name');
+    const elSelState = document.getElementById('sel-state');
+    const elSelAction = document.getElementById('sel-action');
+
+    // === 去抖動狀態徽章與 DOM 變更快取（避免 UI 跳動與每幀無謂重繪） ===
+    const MIN_BADGE_HOLD_MS = 260;
+    const fsmBadgeCtrl = {
+      key: 'INDEPENDENT',
+      lastChangedAt: 0,
+      pending: null
+    };
+    const uiDomCache = {
+      sp1: {}, sp2: {}, sp3Cls: {}, sp3Txt: {},
+      colBadgeKey: '', colDetailTxt: '', colLastMs: 0,
+      selName: '', selState: '', selAction: '', selMode: 'IDLE', selLastMs: 0
+    };
+
+    function applyFsmBadgeNow(key, text, cls, now) {
+      fsmBadgeCtrl.key = key;
+      fsmBadgeCtrl.lastChangedAt = now;
+      fsmBadgeCtrl.pending = null;
+      if (elFsmBadge.textContent !== text) elFsmBadge.textContent = text;
+      const fullCls = `badge ${cls}`;
+      if (elFsmBadge.className !== fullCls) elFsmBadge.className = fullCls;
+    }
+
+    function requestFsmBadge(key, text, cls, immediate = false) {
+      const now = performance.now();
+      if (immediate) {
+        applyFsmBadgeNow(key, text, cls, now);
+        return;
+      }
+      if (key === fsmBadgeCtrl.key) {
+        fsmBadgeCtrl.pending = null;
+        return;
+      }
+      if (now - fsmBadgeCtrl.lastChangedAt >= MIN_BADGE_HOLD_MS) {
+        applyFsmBadgeNow(key, text, cls, now);
+      } else {
+        fsmBadgeCtrl.pending = { key, text, cls };
+      }
+    }
+
+    function flushDebouncedBadges() {
+      if (!fsmBadgeCtrl.pending) return;
+      const now = performance.now();
+      if (now - fsmBadgeCtrl.lastChangedAt >= MIN_BADGE_HOLD_MS) {
+        const p = fsmBadgeCtrl.pending;
+        applyFsmBadgeNow(p.key, p.text, p.cls, now);
+      }
+    }
+
+    function pushLog(msg) {
+      state.logs.push(msg);
+      if (state.logs.length > 40) state.logs.shift();
+      elStageLog.textContent = state.logs.slice(-4).join('\n');
+      elStageLog.scrollTop = elStageLog.scrollHeight;
+    }
+
+    function updateStatsUI() {
+      for (const st of stationRuntimes) {
+        const key = st.cfg.id.toLowerCase();
+        const elSt = document.getElementById(`st-${key}`);
+        const elOk = document.getElementById(`ok-${key}`);
+        const elNg = document.getElementById(`ng-${key}`);
+        if (elSt && elSt.textContent !== st.stage) elSt.textContent = st.stage;
+        const okStr = String(st.okCount);
+        const ngStr = String(st.ngCount);
+        if (elOk && elOk.textContent !== okStr) elOk.textContent = okStr;
+        if (elNg && elNg.textContent !== ngStr) elNg.textContent = ngStr;
+      }
+      const totStr = String(state.totalAssembled);
+      if (elTotalAssembled.textContent !== totStr) elTotalAssembled.textContent = totStr;
+      const dialStr = `分度 ${(state.dialStep * 45) % 360}° (45°/步)`;
+      if (elDialBadge.textContent !== dialStr) elDialBadge.textContent = dialStr;
+    }
+
+    function updateSelectedInspector(force = false) {
+      const now = performance.now();
+      if (!state.selectedInfo) {
+        if (force || uiDomCache.selMode !== 'IDLE') {
+          uiDomCache.selMode = 'IDLE';
+          uiDomCache.selName = '';
+          uiDomCache.selState = '';
+          uiDomCache.selAction = '';
+          elSelBadge.textContent = '未選取';
+          elSelBadge.className = 'badge idle';
+          elSelName.textContent = '尚未點選（點擊任一 3D 物件）';
+          elSelName.className = 'inspect-v one-line muted';
+          elSelState.textContent = '—';
+          elSelState.className = 'inspect-v one-line muted';
+          elSelAction.textContent = '實際點擊觸及 3D 物件當下顯示即時狀態；點擊空白處清除';
+          elSelAction.className = 'inspect-v two-line muted';
+        }
+        return;
+      }
+
+      if (!force && now - uiDomCache.selLastMs < 140) return;
+      uiDomCache.selLastMs = now;
+
+      if (uiDomCache.selMode !== 'ACTIVE') {
+        uiDomCache.selMode = 'ACTIVE';
+        elSelBadge.textContent = 'LIVE 監控中';
+        elSelBadge.className = 'badge safe';
+        elSelName.className = 'inspect-v one-line';
+        elSelState.className = 'inspect-v one-line';
+        elSelAction.className = 'inspect-v two-line';
+      }
+      const nameStr = state.selectedInfo.name;
+      const stateStr = state.selectedInfo.getState();
+      const actStr = state.selectedInfo.getAction();
+      if (uiDomCache.selName !== nameStr) { uiDomCache.selName = nameStr; elSelName.textContent = nameStr; elSelName.title = nameStr; }
+      if (uiDomCache.selState !== stateStr) { uiDomCache.selState = stateStr; elSelState.textContent = stateStr; elSelState.title = stateStr; }
+      if (uiDomCache.selAction !== actStr) { uiDomCache.selAction = actStr; elSelAction.textContent = actStr; elSelAction.title = actStr; }
+    }
+
+    // 計算並同步「空間 1（夾頭）/ 空間 2（CCD2）/ 空間 3（8×45°格位）」綠／黃／紅狀態（僅於狀態變更時更新 DOM）
+    function updateAllSpaceHalos() {
+      if (!modelsReady) return;
+      const pulse = 1.0 + Math.sin(state.simTime * 7.5) * 0.08;
+
+      // 1) 更新各站空間 1（夾頭）與空間 2（CCD2）
+      for (const st of stationRuntimes) {
+        let sp1 = 'FREE';
+        if (st.carriedPart || st.stage === 'PLACE_INDEX') {
+          sp1 = 'OCCUPIED';
+        } else if (st.stage !== 'IDLE' && st.stage !== 'WAIT_SPACE3') {
+          sp1 = 'ACTIVE';
+        }
+        st.space1Status = sp1;
+        if (st.space1Halo) st.space1Halo.setStatus(sp1, pulse);
+
+        let sp2 = 'FREE';
+        if (['MOVE_TO_CCD2', 'DESCEND_CCD2', 'CCD2_INSPECT', 'DESCEND_PICK_CCD2', 'PICK_CCD2'].includes(st.stage)) {
+          sp2 = 'ACTIVE';
+        } else if (st.ccd2Part) {
+          sp2 = 'OCCUPIED';
+        }
+        st.space2Status = sp2;
+        if (st.space2Halo) st.space2Halo.setStatus(sp2, pulse);
+
+        const key = st.cfg.id.toLowerCase();
+        if (uiDomCache.sp1[key] !== sp1) {
+          uiDomCache.sp1[key] = sp1;
+          const s1Info = SPACE_STYLE[sp1];
+          const el1 = document.getElementById(`sp1-${key}`);
+          if (el1) el1.innerHTML = `<span class="space-dot ${s1Info.cls}"></span>${s1Info.label}`;
+        }
+        if (uiDomCache.sp2[key] !== sp2) {
+          uiDomCache.sp2[key] = sp2;
+          const s2Info = SPACE_STYLE[sp2];
+          const el2 = document.getElementById(`sp2-${key}`);
+          if (el2) el2.innerHTML = `<span class="space-dot ${s2Info.cls}"></span>${s2Info.label}`;
+        }
+      }
+
+      // 2) 更新空間 3（分度盤 8 個獨立 45° 格位）
+      const pressSlot = getSlotAtWorldAngleIdx(PRESS_SLOT_ANGLE_IDX);
+      const stationBySlotId = new Map();
+      for (const st of stationRuntimes) {
+        stationBySlotId.set(getSlotAtWorldAngleIdx(st.cfg.slotAngleIdx).id, st);
+      }
+
+      for (let k = 0; k < dialSlots.length; k++) {
+        const sl = dialSlots[k];
+        let sp3 = 'FREE';
+        if (state.dialRotating) {
+          sp3 = 'ACTIVE';
+        } else if (sl === pressSlot && state.pressPhase !== 'DONE') {
+          sp3 = 'ACTIVE';
+        } else if (sl.claimedBy) {
+          const owner = stationRuntimes.find((s) => s.cfg.id === sl.claimedBy);
+          sp3 = (owner && DIAL_PHYSICAL_STAGES.has(owner.stage)) ? 'ACTIVE' : 'OCCUPIED';
+        } else {
+          const stAtSlot = stationBySlotId.get(sl.id);
+          if (stAtSlot) {
+            sp3 = (!sl.bonded && sl.parts.length === stAtSlot.cfg.targetLayer) ? 'FREE' : 'OCCUPIED';
+          } else {
+            sp3 = sl.parts.length === 0 ? 'FREE' : 'OCCUPIED';
+          }
+        }
+        sl.status = sp3;
+        if (sl.halo) sl.halo.setStatus(sp3, pulse);
+        const clsStr = `g-cell ${SPACE_STYLE[sp3].cls}`;
+        const txtStr = `G${k + 1}:${sl.parts.length}/3`;
+        if (uiDomCache.sp3Cls[k] !== clsStr || uiDomCache.sp3Txt[k] !== txtStr) {
+          uiDomCache.sp3Cls[k] = clsStr;
+          uiDomCache.sp3Txt[k] = txtStr;
+          const cell = document.getElementById(`sp3-g${k + 1}`);
+          if (cell) {
+            cell.className = clsStr;
+            cell.textContent = txtStr;
+          }
+        }
+      }
+    }
+
+    // 只顯示隨機料件，依 FF140-V1 有效內槽 12.09 × 10.19 cm 與 rotZ 轉換落點，零穿模零滯空，吸取即補料！
+    function spawnRandomTrayPart(st) {
+      if (st.trayPart) return;
+      const cfg = st.cfg;
+      const halfSpanX = FF140_V1_SPEC.innerLenCm / 2 - PART_OD_CM / 2 - FF140_V1_SPEC.wallClearMarginCm;
+      const halfSpanY = FF140_V1_SPEC.innerWidCm / 2 - PART_OD_CM / 2 - FF140_V1_SPEC.wallClearMarginCm;
+      const localX = (Math.random() * 2 - 1) * halfSpanX;
+      const localY = (Math.random() * 2 - 1) * halfSpanY;
+      const cosV = Math.cos(cfg.vib.rotZ), sinV = Math.sin(cfg.vib.rotZ);
+      const rx = cfg.vib.x + localX * cosV - localY * sinV;
+      const ry = cfg.vib.y + localX * sinV + localY * cosV;
+      const faceUp = Math.random() < 0.5;
+      const mat = new THREE.MeshStandardMaterial({
+        color: faceUp ? cfg.color : 0xeab308, // 反面以黃橘色標示
+        metalness: 0.55, roughness: 0.25
+      });
+      const mesh = new THREE.Mesh(sharedRingGeo, mat);
+      mesh.castShadow = true;
+      mesh.receiveShadow = true;
+      mesh.position.set(rx, ry, getPartCenterZ(SURFACE_TOP_Z.vibTrayTop, 0));
+      upperDeckRoot.add(mesh);
+
+      st.trayPart = mesh;
+      st.trayPickX = rx;
+      st.trayPickY = ry;
+      st.trayFaceUp = faceUp;
+    }
+
+    function stationHasEligibleSlot(st) {
+      const slot = getSlotAtWorldAngleIdx(st.cfg.slotAngleIdx);
+      return !slot.bonded && slot.parts.length === st.cfg.targetLayer;
+    }
+
+    // 鄰近工位防碰撞保護：僅檢查相鄰手臂（|idxA - idxB| === 1），非相鄰 S1 與 S3 可完全同時放料不互等！
+    function hasAdjacentDialConflict(st) {
+      for (const other of stationRuntimes) {
+        if (other === st) continue;
+        if (Math.abs(other.cfg.idx - st.cfg.idx) === 1 && other.dialReservedSlot !== null) {
+          return true;
+        }
+      }
+      return false;
+    }
+
+    function tryReserveSpace3(st) {
+      if (state.dialRotating) return false;
+      const slot = getSlotAtWorldAngleIdx(st.cfg.slotAngleIdx);
+      if (slot.bonded || slot.parts.length !== st.cfg.targetLayer) return false;
+      if (slot.claimedBy && slot.claimedBy !== st.cfg.id) return false;
+      if (hasAdjacentDialConflict(st)) return false;
+      slot.claimedBy = st.cfg.id;
+      st.dialReservedSlot = slot;
+      return true;
+    }
+
+    function releaseSpace3(st) {
+      if (st.dialReservedSlot) {
+        if (st.dialReservedSlot.claimedBy === st.cfg.id) st.dialReservedSlot.claimedBy = null;
+        st.dialReservedSlot = null;
+      }
+    }
+
+    // 核心修復：每台手臂獨立決策（不互等，只檢查空間 1/2/3；CCD1 正向且空間 1+2 可用立即吸取！）
+    function decideArmNextAction(st) {
+      if (!st.trayPart) spawnRandomTrayPart(st);
+
+      // 情況 A：空間 2（CCD2）已有預檢 OK 料件 -> 僅檢查空間 3（45°格位）是否空位可放
+      if (st.ccd2Part) {
+        if (tryReserveSpace3(st)) {
+          enterArmStage(st, 'DESCEND_PICK_CCD2');
+        } else if (st.stage !== 'WAIT_SPACE3') {
+          st.stage = 'WAIT_SPACE3';
+          updateStatsUI();
+        }
+        return;
+      }
+
+      // 情況 B：空間 1（夾頭）空位 且 空間 2（CCD2）空位 -> 立即依 CCD1 辨識結果行動！
+      // 正向（trayFaceUp === true）絕不卡等其他手臂或分度盤，立刻觸發 MOVE_TO_VIB 吸取！
+      if (!st.carriedPart && !st.ccd2Part) {
+        if (st.trayFaceUp) {
+          enterArmStage(st, 'MOVE_TO_VIB');
+        } else {
+          enterArmStage(st, 'VIB_FLIP');
+        }
+      }
+    }
+
+    function enterArmStage(st, stageName) {
+      st.stage = stageName;
+      st.stageTime = 0;
+      st.segStart = { ...st.fk };
+      st.segEnd = { ...st.fk };
+      const cfg = st.cfg;
+      const safeZ = SCARA_SPEC.suctionBaseZ + cfg.safeZOffset;
+      const dropTo = (surfTopZ, layer = 0) => Math.max(0, safeZ - (surfTopZ + (layer + 1) * PART_H_CM));
+
+      if (stageName === 'VIB_FLIP') {
+        st.vibActive = true;
+        st.trayFaceUp = true;
+        if (st.trayPart) st.trayPart.material.color.setHex(cfg.color);
+      } else if (stageName === 'MOVE_TO_VIB') {
+        st.vibActive = false;
+        const sol = solveStationIK(cfg, st.trayPickX, st.trayPickY);
+        st.segEnd = { j1: sol.j1, j2: sol.j2, zDrop: 0 };
+      } else if (stageName === 'DESCEND_VIB') {
+        st.segEnd = { ...st.fk, zDrop: dropTo(SURFACE_TOP_Z.vibTrayTop, 0) };
+      } else if (stageName === 'PICK_VIB') {
+        if (st.trayPart) {
+          st.carriedPart = st.trayPart;
+          st.trayPart = null;
+          st.suctionTip.attach(st.carriedPart);
+          st.carriedPart.position.set(0, 0, -PART_H_CM / 2);
+          st.carriedPart.rotation.set(0, 0, 0);
+          spawnRandomTrayPart(st);
+          pushLog(`[${cfg.id}] CCD1正向吸取 -> 震動盤立即補新料`);
+        }
+      } else if (stageName === 'ASCEND_VIB') {
+        st.segEnd = { ...st.fk, zDrop: 0 };
+      } else if (stageName === 'MOVE_TO_CCD2') {
+        const sol = solveStationIK(cfg, cfg.ccd2.x, cfg.ccd2.y);
+        st.segEnd = { j1: sol.j1, j2: sol.j2, zDrop: 0 };
+      } else if (stageName === 'DESCEND_CCD2') {
+        st.segEnd = { ...st.fk, zDrop: dropTo(SURFACE_TOP_Z.ccd2GlassTop, 0) };
+      } else if (stageName === 'CCD2_INSPECT') {
+        if (st.carriedPart) {
+          st.ccd2Part = st.carriedPart;
+          st.carriedPart = null;
+          upperDeckRoot.attach(st.ccd2Part);
+          st.ccd2Part.position.set(cfg.ccd2.x, cfg.ccd2.y, getPartCenterZ(SURFACE_TOP_Z.ccd2GlassTop, 0));
+          st.ccd2Part.rotation.set(0, 0, 0);
+        }
+        st.isNg = Math.random() < state.ngRate;
+        const hex = st.isNg ? 0xef4444 : 0x22c55e;
+        st.ccd2Mat.color.setHex(hex); st.ccd2Mat.emissive.setHex(hex);
+        if (st.ccd2Part && st.isNg) st.ccd2Part.material.color.setHex(0xef4444);
+        if (st.isNg) st.ngCount++; else st.okCount++;
+      } else if (stageName === 'ASCEND_FROM_CCD2_EMPTY') {
+        st.segEnd = { ...st.fk, zDrop: 0 };
+      } else if (stageName === 'DESCEND_PICK_CCD2') {
+        const sol = solveStationIK(cfg, cfg.ccd2.x, cfg.ccd2.y);
+        st.segEnd = { j1: sol.j1, j2: sol.j2, zDrop: dropTo(SURFACE_TOP_Z.ccd2GlassTop, 0) };
+      } else if (stageName === 'PICK_CCD2') {
+        if (st.ccd2Part) {
+          st.carriedPart = st.ccd2Part;
+          st.ccd2Part = null;
+          st.suctionTip.attach(st.carriedPart);
+          st.carriedPart.position.set(0, 0, -PART_H_CM / 2);
+          st.carriedPart.rotation.set(0, 0, 0);
+        }
+        st.ccd2Mat.color.setHex(0x22d3ee); st.ccd2Mat.emissive.setHex(0x22d3ee);
+      } else if (stageName === 'ASCEND_CCD2') {
+        st.segEnd = { ...st.fk, zDrop: 0 };
+      } else if (stageName === 'MOVE_TO_NG') {
+        const sol = solveStationIK(cfg, cfg.ng.x, cfg.ng.y);
+        st.segEnd = { j1: sol.j1, j2: sol.j2, zDrop: 0 };
+      } else if (stageName === 'NG_AIR_DROP') {
+        if (st.carriedPart) {
+          upperDeckRoot.attach(st.carriedPart);
+          st.ngFallStartZ = st.carriedPart.position.z;
+        }
+        pushLog(`[${cfg.id}] NG 高空釋放 -> 立即重取 FF140-V1`);
+      } else if (stageName === 'MOVE_TO_INDEX') {
+        const sol = solveStationIK(cfg, cfg.pocketWorld.x, cfg.pocketWorld.y);
+        st.segEnd = { j1: sol.j1, j2: sol.j2, zDrop: 0 };
+      } else if (stageName === 'DESCEND_INDEX') {
+        st.segEnd = { ...st.fk, zDrop: dropTo(SURFACE_TOP_Z.indexPocketTop, cfg.targetLayer) };
+      } else if (stageName === 'PLACE_INDEX') {
+        const slot = st.dialReservedSlot || getSlotAtWorldAngleIdx(cfg.slotAngleIdx);
+        if (st.carriedPart) {
+          upperDeckRoot.attach(st.carriedPart);
+          st.carriedPart.position.set(
+            cfg.pocketWorld.x,
+            cfg.pocketWorld.y,
+            getPartCenterZ(SURFACE_TOP_Z.indexPocketTop, cfg.targetLayer)
+          );
+          st.carriedPart.rotation.set(0, 0, 0);
+          indexRotor.attach(st.carriedPart);
+          slot.parts.push(st.carriedPart);
+          st.carriedPart = null;
+        }
+      } else if (stageName === 'ASCEND_INDEX') {
+        st.segEnd = { ...st.fk, zDrop: 0 };
+      } else if (stageName === 'MOVE_TO_PARK') {
+        const parkTgt = cfg.id === 'S1' ? cfg.ccd2 : cfg.vib;
+        const sol = solveStationIK(cfg, parkTgt.x, parkTgt.y);
+        st.segEnd = { j1: sol.j1, j2: sol.j2, zDrop: 0 };
+      }
+      updateStatsUI();
+    }
+
+    function advanceArmStage(st) {
+      const c = st.stage;
+      if (c === 'VIB_FLIP') return enterArmStage(st, 'MOVE_TO_VIB');
+      if (c === 'MOVE_TO_VIB') return enterArmStage(st, 'DESCEND_VIB');
+      if (c === 'DESCEND_VIB') return enterArmStage(st, 'PICK_VIB');
+      if (c === 'PICK_VIB') return enterArmStage(st, 'ASCEND_VIB');
+      if (c === 'ASCEND_VIB') return enterArmStage(st, 'MOVE_TO_CCD2');
+      if (c === 'MOVE_TO_CCD2') return enterArmStage(st, 'DESCEND_CCD2');
+      if (c === 'DESCEND_CCD2') return enterArmStage(st, 'CCD2_INSPECT');
+      if (c === 'CCD2_INSPECT') {
+        if (st.isNg) return enterArmStage(st, 'PICK_CCD2');
+        // OK 料件：即時檢查空間 3 是否有空位；有空位直接吸取放料，否則抬升僅等待空間 3
+        if (tryReserveSpace3(st)) return enterArmStage(st, 'PICK_CCD2');
+        return enterArmStage(st, 'ASCEND_FROM_CCD2_EMPTY');
+      }
+      if (c === 'ASCEND_FROM_CCD2_EMPTY') {
+        st.stage = 'WAIT_SPACE3';
+        updateStatsUI();
+        return;
+      }
+      if (c === 'DESCEND_PICK_CCD2') return enterArmStage(st, 'PICK_CCD2');
+      if (c === 'PICK_CCD2') return enterArmStage(st, 'ASCEND_CCD2');
+      if (c === 'ASCEND_CCD2') {
+        if (st.isNg) return enterArmStage(st, 'MOVE_TO_NG');
+        return enterArmStage(st, 'MOVE_TO_INDEX');
+      }
+      if (c === 'MOVE_TO_NG') return enterArmStage(st, 'NG_AIR_DROP');
+      if (c === 'NG_AIR_DROP') {
+        if (st.carriedPart) { upperDeckRoot.remove(st.carriedPart); st.carriedPart.material.dispose(); st.carriedPart = null; }
+        st.isNg = false;
+        st.stage = 'IDLE';
+        decideArmNextAction(st);
+        return;
+      }
+      if (c === 'MOVE_TO_INDEX') return enterArmStage(st, 'DESCEND_INDEX');
+      if (c === 'DESCEND_INDEX') return enterArmStage(st, 'PLACE_INDEX');
+      if (c === 'PLACE_INDEX') return enterArmStage(st, 'ASCEND_INDEX');
+      if (c === 'ASCEND_INDEX') return enterArmStage(st, 'MOVE_TO_PARK');
+      if (c === 'MOVE_TO_PARK') {
+        releaseSpace3(st);
+        st.stage = 'IDLE';
+        // 不等其他手臂與分度盤：立刻檢查空間 1/2 與 CCD1 正向，有空位立即繼續吸取！
+        decideArmNextAction(st);
+      }
+    }
+
+    function bootstrapIndependentStations() {
+      state.dialRotating = false;
+      state.pressPhase = 'DONE';
+      requestFsmBadge('INDEPENDENT', 'INDEPENDENT 3-ARM', 'safe', true);
+      for (const st of stationRuntimes) {
+        releaseSpace3(st);
+        st.stage = 'IDLE';
+        if (!st.trayPart) spawnRandomTrayPart(st);
+        decideArmNextAction(st);
+        st.stageTime = -st.cfg.idx * 0.12;
+      }
+      updateStatsUI();
+      updateAllSpaceHalos();
+    }
+
+    // === 8. 全拆件真實幾何（膠囊/圓柱/線段）實體碰撞偵測（從底座到夾頭全涵蓋，不畫方塊框！） ===
+    function segSegDistCm(p1, q1, p2, q2) {
+      const d1x = q1.x - p1.x, d1y = q1.y - p1.y, d1z = q1.z - p1.z;
+      const d2x = q2.x - p2.x, d2y = q2.y - p2.y, d2z = q2.z - p2.z;
+      const rx = p1.x - p2.x, ry = p1.y - p2.y, rz = p1.z - p2.z;
+      const a = d1x * d1x + d1y * d1y + d1z * d1z;
+      const e = d2x * d2x + d2y * d2y + d2z * d2z;
+      const f = d2x * rx + d2y * ry + d2z * rz;
+      let s = 0, t = 0;
+      if (a <= 1e-8 && e <= 1e-8) return Math.hypot(rx, ry, rz) / CM_TO_WORLD;
+      if (a <= 1e-8) { t = Math.max(0, Math.min(1, f / e)); }
+      else {
+        const c = d1x * rx + d1y * ry + d1z * rz;
+        if (e <= 1e-8) { s = Math.max(0, Math.min(1, -c / a)); }
+        else {
+          const b = d1x * d2x + d1y * d2y + d1z * d2z;
+          const denom = a * e - b * b;
+          s = denom !== 0 ? Math.max(0, Math.min(1, (b * f - c * e) / denom)) : 0;
+          t = (b * s + f) / e;
+          if (t < 0) { t = 0; s = Math.max(0, Math.min(1, -c / a)); }
+          else if (t > 1) { t = 1; s = Math.max(0, Math.min(1, (b - c) / a)); }
+        }
+      }
+      const cx = (p1.x + d1x * s) - (p2.x + d2x * t);
+      const cy = (p1.y + d1y * s) - (p2.y + d2y * t);
+      const cz = (p1.z + d1z * s) - (p2.z + d2z * t);
+      return Math.hypot(cx, cy, cz) / CM_TO_WORLD;
+    }
+
+    function getArmCapsules(st) {
+      // 對照《手臂.png》1:1 幾何建立從底座到夾頭之全段實體膠囊（不渲染方塊框）
+      const pBase0 = new THREE.Vector3(0, 0, 0), pBase1 = new THREE.Vector3(0, 0, SCARA_SPEC.j1Z);
+      st.j1Pivot.parent.localToWorld(pBase0); st.j1Pivot.parent.localToWorld(pBase1);
+
+      const pL1A = new THREE.Vector3(0, 0, 4.25), pL1B = new THREE.Vector3(0, SCARA_SPEC.L1, 4.25);
+      st.j1Pivot.localToWorld(pL1A); st.j1Pivot.localToWorld(pL1B);
+
+      const pL2A = new THREE.Vector3(0, 0, 8.5), pL2B = new THREE.Vector3(0, SCARA_SPEC.L2, 8.5);
+      st.j2Pivot.localToWorld(pL2A); st.j2Pivot.localToWorld(pL2B);
+
+      const pHead0 = new THREE.Vector3(0, SCARA_SPEC.L2 - 2.5, 12.5), pHead1 = new THREE.Vector3(0, SCARA_SPEC.L2 - 2.5, 36.75);
+      st.j2Pivot.localToWorld(pHead0); st.j2Pivot.localToWorld(pHead1);
+
+      const pGrip0 = new THREE.Vector3(0, 0, 0), pGrip1 = new THREE.Vector3(0, 0, SCARA_SPEC.gripperHeight);
+      st.suctionTip.localToWorld(pGrip0); st.suctionTip.localToWorld(pGrip1);
+
+      const pZ0 = new THREE.Vector3(0, 0, SCARA_SPEC.gripperHeight), pZ1 = new THREE.Vector3(0, 0, SCARA_SPEC.gripperHeight + 28.0);
+      st.suctionTip.localToWorld(pZ0); st.suctionTip.localToWorld(pZ1);
+
+      const pConduitA = new THREE.Vector3(0, 6.0, 44.5), pConduitB = new THREE.Vector3(0, 21.0, 44.5);
+      st.j1Pivot.localToWorld(pConduitA); st.j1Pivot.localToWorld(pConduitB);
+
+      return [
+        { role: 'base', name: '底座', a: pBase0, b: pBase1, r: 8.6 },
+        { role: 'link1', name: '軸1', a: pL1A, b: pL1B, r: 7.4 },
+        { role: 'workEnd', name: '工作端', a: pL2A, b: pL2B, r: 6.4 },
+        { role: 'headCover', name: '工作端頭罩', a: pHead0, b: pHead1, r: 6.2 },
+        { role: 'gripper', name: '夾頭', a: pGrip0, b: pGrip1, r: 1.7 },
+        { role: 'zRod', name: 'Z軸', a: pZ0, b: pZ1, r: 1.2 },
+        { role: 'conduit', name: '蛇管', a: pConduitA, b: pConduitB, r: 1.7 }
+      ];
+    }
+
+    function runPhysicalCollisionCheck() {
+      if (!modelsReady) return;
+      let minDist = Infinity;
+      let nearestLabel = '';
+      let ccd1Collision = false;
+
+      const allCaps = stationRuntimes.map(getArmCapsules);
+
+      for (let i = 0; i < stationRuntimes.length; i++) {
+        const st = stationRuntimes[i];
+        // 1) 檢查本站手臂活動件 vs 本站高空 CCD1（中心位於 vib.x, vib.y, ccd1Z - 4.65，等效半徑 7.5 cm）
+        const ccdPtA = new THREE.Vector3(st.cfg.vib.x, st.cfg.vib.y, state.ccd1Z - 9.0);
+        const ccdPtB = new THREE.Vector3(st.cfg.vib.x, st.cfg.vib.y, state.ccd1Z);
+        upperDeckRoot.localToWorld(ccdPtA); upperDeckRoot.localToWorld(ccdPtB);
+
+        for (const cap of allCaps[i]) {
+          if (cap.role === 'base') continue;
+          const d = segSegDistCm(cap.a, cap.b, ccdPtA, ccdPtB) - (cap.r + 6.5);
+          if (d < minDist) { minDist = d; nearestLabel = `${st.cfg.id}:${cap.name}↔CCD1`; }
+          if (d < 0.0) ccd1Collision = true;
+        }
+
+        // 2) 跨站手臂全拆件（從底座到末端）實體膠囊碰撞檢查
+        for (let j = i + 1; j < stationRuntimes.length; j++) {
+          for (const cA of allCaps[i]) {
+            for (const cB of allCaps[j]) {
+              const d = segSegDistCm(cA.a, cA.b, cB.a, cB.b) - (cA.r + cB.r);
+              if (d < minDist) {
+                minDist = d;
+                nearestLabel = `${st.cfg.id}(${cA.name})↔${stationRuntimes[j].cfg.id}(${cB.name})`;
+              }
+            }
+          }
+        }
+      }
+
+      const now = performance.now();
+      if (ccd1Collision) {
+        state.collisionCount++;
+        state.ccd1Z = Math.min(105, state.ccd1Z + 2.0);
+        syncCcd1Height();
+        uiDomCache.colBadgeKey = 'WARN';
+        elCollisionBadge.className = 'badge warn';
+        elCollisionBadge.textContent = 'CCD1 自動抬升';
+        const dTxt = `偵測 ${nearestLabel} 干涉，已自動抬升至 ${state.ccd1Z.toFixed(0)} cm`;
+        uiDomCache.colDetailTxt = dTxt;
+        uiDomCache.colLastMs = now;
+        elCollisionDetail.textContent = dTxt;
+      } else if (minDist < 0.0) {
+        state.collisionCount++;
+        uiDomCache.colBadgeKey = `DANGER_${state.collisionCount}`;
+        elCollisionBadge.className = 'badge danger';
+        elCollisionBadge.textContent = `碰撞告警 (${state.collisionCount})`;
+        const dTxt = `實體干涉：${nearestLabel}`;
+        uiDomCache.colDetailTxt = dTxt;
+        uiDomCache.colLastMs = now;
+        elCollisionDetail.textContent = dTxt;
+      } else {
+        const safeKey = `SAFE_${state.collisionCount}`;
+        if (uiDomCache.colBadgeKey !== safeKey) {
+          uiDomCache.colBadgeKey = safeKey;
+          elCollisionBadge.className = 'badge safe';
+          elCollisionBadge.textContent = `SAFE (${state.collisionCount}碰撞)`;
+        }
+        if (now - uiDomCache.colLastMs >= 140) {
+          uiDomCache.colLastMs = now;
+          const dTxt = `全拆件實體淨距 ${minDist.toFixed(1)} cm（${nearestLabel}）`;
+          if (uiDomCache.colDetailTxt !== dTxt) {
+            uiDomCache.colDetailTxt = dTxt;
+            elCollisionDetail.textContent = dTxt;
+          }
+        }
+      }
+    }
+
+    function buildCcd1FovGuide(cfg) {
+      const grp = new THREE.Group();
+      grp.position.set(cfg.vib.x, cfg.vib.y, 0);
+      grp.rotation.z = cfg.vib.rotZ;
+
+      const hx = FF140_V1_SPEC.ccd1FovLenCm / 2;
+      const hy = FF140_V1_SPEC.ccd1FovWidCm / 2;
+      const fz = FF140_V1_SPEC.floorZCm + 0.04;
+
+      // 料盤背光面上的視野覆蓋外框（完全包覆 12.09 × 10.19 cm 有效區）
+      const rectPts = [
+        new THREE.Vector3(-hx, -hy, fz), new THREE.Vector3(hx, -hy, fz),
+        new THREE.Vector3(hx, hy, fz), new THREE.Vector3(-hx, hy, fz),
+        new THREE.Vector3(-hx, -hy, fz)
+      ];
+      const rectLine = new THREE.Line(
+        new THREE.BufferGeometry().setFromPoints(rectPts),
+        new THREE.LineBasicMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.72 })
+      );
+      grp.add(rectLine);
+
+      // 4 條光學視角射線（由 CCD1 鏡頭底面連至視野四角，隨 CCD1 Z 高度即時伸縮）
+      const rayPos = new Float32Array(4 * 2 * 3);
+      const rayGeo = new THREE.BufferGeometry();
+      rayGeo.setAttribute('position', new THREE.BufferAttribute(rayPos, 3));
+      const rayLines = new THREE.LineSegments(
+        rayGeo,
+        new THREE.LineBasicMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.28 })
+      );
+      grp.add(rayLines);
+      grp.userData.rayGeo = rayGeo;
+      grp.userData.corners = [[-hx, -hy], [hx, -hy], [hx, hy], [-hx, hy]];
+      grp.userData.floorZ = fz;
+      return grp;
+    }
+
+    function updateCcd1FovGuide(fovGrp, ccd1Z) {
+      if (!fovGrp || !fovGrp.userData.rayGeo) return;
+      const lensZ = Math.max(FF140_V1_SPEC.totalHeightCm + 2.0, ccd1Z - 9.3);
+      const fz = fovGrp.userData.floorZ;
+      const attr = fovGrp.userData.rayGeo.attributes.position;
+      fovGrp.userData.corners.forEach(([cx, cy], idx) => {
+        attr.setXYZ(idx * 2, 0, 0, lensZ);
+        attr.setXYZ(idx * 2 + 1, cx, cy, fz);
+      });
+      attr.needsUpdate = true;
+      fovGrp.visible = state.showFov;
+    }
+
+    function syncCcd1Height() {
+      document.getElementById('sl-ccd1z').value = String(Math.round(state.ccd1Z));
+      document.getElementById('val-ccd1z').textContent = `${state.ccd1Z.toFixed(1)} cm`;
+      for (const st of stationRuntimes) {
+        st.ccd1Group.position.z = state.ccd1Z;
+        updateCcd1FovGuide(st.ccd1FovGroup, state.ccd1Z);
+      }
+    }
+
+    // === 9. 3D 畫布點擊觸及選取（Raycaster：區分點擊與相機拖曳；當下觸及才顯示，點空白處清除） ===
+    const raycaster = new THREE.Raycaster();
+    const pointer = new THREE.Vector2();
+    let downX = 0, downY = 0, downTime = 0, downButton = -1;
+
+    renderer.domElement.addEventListener('pointerdown', (e) => {
+      downX = e.clientX;
+      downY = e.clientY;
+      downTime = performance.now();
+      downButton = e.button;
+    });
+    renderer.domElement.addEventListener('pointerup', (e) => {
+      // 僅限滑鼠左鍵短點擊（位移 <= 5px 且按壓 < 450ms），避免相機拖曳旋轉誤觸
+      if (downButton !== 0 || e.button !== 0) return;
+      if (Math.hypot(e.clientX - downX, e.clientY - downY) > 5) return;
+      if (performance.now() - downTime > 450) return;
+
+      const rect = renderer.domElement.getBoundingClientRect();
+      pointer.x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
+      pointer.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
+      raycaster.setFromCamera(pointer, camera);
+      const hits = raycaster.intersectObjects(clickableRoots, true);
+
+      const isVisibleInTree = (obj) => {
+        let cur = obj;
+        while (cur) { if (!cur.visible) return false; cur = cur.parent; }
+        return true;
+      };
+      let matchedInfo = null;
+      for (const hit of hits) {
+        if (isVisibleInTree(hit.object) && hit.object.userData && hit.object.userData.inspectInfo) {
+          matchedInfo = hit.object.userData.inspectInfo;
+          break;
+        }
+      }
+
+      if (matchedInfo) {
+        state.selectedInfo = matchedInfo;
+        updateSelectedInspector(true);
+        if (!state.drawerOpen) setDrawerOpen(true);
+      } else {
+        // 點擊空白處／地面：立即清除選取狀態，不殘留誤導資訊
+        state.selectedInfo = null;
+        updateSelectedInspector(true);
+      }
+    });
+
+    // === 10. UI 事件綁定 ===
+    const elDrawerToggle = document.getElementById('drawer-toggle');
+    const elDrawerIcon = document.getElementById('drawer-icon');
+    const elDrawerLabel = document.getElementById('drawer-label');
+    const elBtnAuto = document.getElementById('btn-auto');
+    const elBtnEstop = document.getElementById('btn-estop');
+    const elExportFeedback = document.getElementById('export-feedback');
+
+    function setDrawerOpen(open) {
+      state.drawerOpen = open;
+      document.body.classList.toggle('drawer-open', open);
+      elDrawerToggle.setAttribute('aria-expanded', String(open));
+      elDrawerIcon.textContent = open ? '◀' : '▶';
+      elDrawerLabel.textContent = open ? '收合控制欄 [H]' : '展開控制欄 [H]';
+    }
+    elDrawerToggle.addEventListener('click', () => setDrawerOpen(!state.drawerOpen));
+    window.addEventListener('keydown', (e) => {
+      if (e.target && ['INPUT', 'TEXTAREA'].includes(e.target.tagName)) return;
+      if (e.key === 'h' || e.key === 'H' || e.key === '[') setDrawerOpen(!state.drawerOpen);
+    });
+
+    document.getElementById('sl-ccd1z').addEventListener('input', (e) => {
+      state.ccd1Z = parseFloat(e.target.value);
+      syncCcd1Height();
+    });
+    document.getElementById('btn-ccd1-up').addEventListener('click', () => {
+      state.ccd1Z = Math.min(105, state.ccd1Z + 5);
+      syncCcd1Height();
+      pushLog(`[CCD1] 手動向上移動至 Z=${state.ccd1Z.toFixed(0)} cm`);
+    });
+
+    elBtnAuto.addEventListener('click', () => {
+      if (state.estop) return;
+      state.mode = state.mode === 'AUTO' ? 'PAUSED' : 'AUTO';
+      elBtnAuto.textContent = state.mode === 'AUTO' ? '暫停自動' : '恢復自動';
+      elBtnAuto.classList.toggle('active', state.mode === 'AUTO');
+    });
+
+    document.getElementById('sl-halo-scale').addEventListener('input', (e) => {
+      state.haloScale = parseFloat(e.target.value);
+      document.getElementById('val-halo-scale').textContent = `${state.haloScale.toFixed(2)}x`;
+      applyHaloSettings();
+    });
+    document.getElementById('chk-halos').addEventListener('change', (e) => {
+      state.showHalos = e.target.checked;
+      applyHaloSettings();
+    });
+    document.getElementById('chk-halo-labels').addEventListener('change', (e) => {
+      state.showHaloLabels = e.target.checked;
+      applyHaloSettings();
+    });
+
+    elBtnEstop.addEventListener('click', () => {
+      state.estop = !state.estop;
+      elBtnEstop.classList.toggle('active', state.estop);
+      if (state.estop) {
+        state.mode = 'FAULT_ESTOP';
+        requestFsmBadge('ESTOP', 'FAULT_ESTOP', 'danger', true);
+      } else {
+        state.mode = 'AUTO';
+        elBtnAuto.classList.add('active');
+        requestFsmBadge('INDEPENDENT', 'INDEPENDENT 3-ARM', 'safe', true);
+      }
+    });
+
+    document.getElementById('sl-speed').addEventListener('input', (e) => {
+      state.speed = parseFloat(e.target.value);
+      document.getElementById('val-speed').textContent = `${state.speed.toFixed(1)}x`;
+    });
+    document.getElementById('sl-ngrate').addEventListener('input', (e) => {
+      state.ngRate = parseInt(e.target.value, 10) / 100;
+      document.getElementById('val-ngrate').textContent = `${e.target.value}%`;
+    });
+    document.getElementById('chk-vib').addEventListener('change', (e) => { state.showVib = e.target.checked; });
+    document.getElementById('chk-fov').addEventListener('change', (e) => {
+      state.showFov = e.target.checked;
+      for (const st of stationRuntimes) {
+        if (st.ccd1FovGroup) st.ccd1FovGroup.visible = state.showFov;
+      }
+    });
+    document.querySelectorAll('input[data-vis]').forEach((chk) => {
+      chk.addEventListener('change', (e) => {
+        const k = e.target.getAttribute('data-vis');
+        if (visMap[k]) visMap[k].visible = e.target.checked;
+      });
+    });
+
+    document.getElementById('btn-reset').addEventListener('click', () => {
+      state.estop = false; state.mode = 'AUTO'; state.dialRotating = false;
+      state.dialStep = 0; state.dialCurAngle = 0;
+      state.totalAssembled = 0; state.collisionCount = 0; state.ccd1Z = 80.0;
+      indexRotor.rotation.z = 0; pressPistonGroup.position.z = PRESS_TOP_Z;
+      elBtnEstop.classList.remove('active'); elBtnAuto.classList.add('active'); elBtnAuto.textContent = '暫停自動';
+      syncCcd1Height();
+      for (const s of dialSlots) {
+        s.parts.forEach((m) => { indexRotor.remove(m); m.material.dispose(); });
+        s.parts = []; s.bonded = false; s.claimedBy = null;
+      }
+      for (const st of stationRuntimes) {
+        releaseSpace3(st);
+        for (const key of ['trayPart', 'carriedPart', 'ccd2Part']) {
+          if (st[key]) { st[key].parent?.remove(st[key]); st[key].material.dispose(); st[key] = null; }
+        }
+        st.okCount = 0; st.ngCount = 0; st.isNg = false;
+      }
+      state.logs = [];
+      state.selectedInfo = null;
+      updateSelectedInspector(true);
+      bootstrapIndependentStations();
+    });
+
+    document.getElementById('btn-export').addEventListener('click', async () => {
+      const payload = {
+        schema: 'pk-main-unit-independent-spaces-v12',
+        timestamp: new Date().toISOString(),
+        scaraSpec: SCARA_SPEC,
+        feederSpec: FF140_V1_SPEC,
+        ccd1HeightCm: state.ccd1Z,
+        haloSettings: { showHalos: state.showHalos, showHaloLabels: state.showHaloLabels, scale: state.haloScale },
+        dialStepDeg: (state.dialStep * 45) % 360,
+        totalAssembled: state.totalAssembled,
+        collisionCount: state.collisionCount,
+        armStats: stationRuntimes.map((s) => ({
+          id: s.cfg.id, stage: s.stage, ok: s.okCount, ng: s.ngCount,
+          space1: s.space1Status, space2: s.space2Status, ccd1FaceUp: s.trayFaceUp
+        })),
+        space3Slots: dialSlots.map((sl) => ({ id: sl.label, status: sl.status, layers: sl.parts.length, bonded: sl.bonded })),
+        selectedObject: state.selectedInfo ? { name: state.selectedInfo.name, state: state.selectedInfo.getState() } : null
+      };
+      const str = JSON.stringify(payload, null, 2);
+      const blob = new Blob([str], { type: 'application/json' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a'); a.href = url; a.download = `pk-spaces-${Date.now()}.json`; a.click();
+      URL.revokeObjectURL(url);
+      try { await navigator.clipboard.writeText(str); } catch (_) {}
+      elExportFeedback.textContent = '已匯出狀態與三空間統計 JSON！';
+      setTimeout(() => { elExportFeedback.textContent = ''; }, 3000);
+    });
+
+    // === 11. OBJ + MTL 載入與 .dispose() 清理 ===
+    function loadObjMtl(fileBase, tweaks = {}) {
+      return new Promise((resolve, reject) => {
+        const mtlLoader = new MTLLoader(); mtlLoader.setPath('./models/');
+        const enc = encodeURIComponent(fileBase);
+        mtlLoader.load(`${enc}.mtl`, (materials) => {
+          materials.preload();
+          const objLoader = new OBJLoader(); objLoader.setMaterials(materials); objLoader.setPath('./models/');
+          objLoader.load(`${enc}.obj`, (obj) => {
+            obj.traverse((c) => {
+              if (c.isMesh) {
+                c.castShadow = true; c.receiveShadow = true;
+                const src = Array.isArray(c.material) ? c.material : [c.material];
+                const fixed = src.map((m) => {
+                  const col = (m && m.color) ? m.color.clone() : new THREE.Color(0x94a3b8);
+                  const broken = m && m.opacity < 0.05;
+                  const isClear = !broken && Boolean(m && m.transparent && m.opacity < 0.99);
+                  const matName = (m && m.name) ? m.name : '';
+                  const isBacklight = matName.includes('Backlight');
+                  const isSilver = matName.includes('Metal_Silver');
+                  const std = new THREE.MeshStandardMaterial({
+                    color: col,
+                    metalness: isClear ? 0.08 : (isSilver ? 0.85 : (isBacklight ? 0.05 : (tweaks.metalness ?? 0.48))),
+                    roughness: isClear ? 0.14 : (isSilver ? 0.22 : (isBacklight ? 0.55 : (tweaks.roughness ?? 0.35))),
+                    emissive: isBacklight ? new THREE.Color(0xe0f2fe) : new THREE.Color(0x000000),
+                    emissiveIntensity: isBacklight ? 0.22 : 0.0,
+                    transparent: isClear,
+                    opacity: broken ? 1.0 : (m ? m.opacity : 1.0),
+                    depthWrite: !isClear,
+                    side: THREE.DoubleSide
+                  });
+                  if (isClear) { c.castShadow = false; c.renderOrder = 2; }
+                  if (m && m.dispose) m.dispose();
+                  return std;
+                });
+                c.material = Array.isArray(c.material) ? fixed : fixed[0];
+              }
+            });
+            resolve(obj);
+          }, undefined, (err) => reject(new Error(`OBJ failed (${fileBase}): ${err?.message || err}`)));
+        }, undefined, (err) => reject(new Error(`MTL failed (${fileBase}): ${err?.message || err}`)));
+      });
+    }
+
+    function disposeAllResources() {
+      allSpaceHalos.forEach((h) => h.dispose());
+      allSpaceHalos.length = 0;
+      scene.traverse((o) => {
+        if (o.geometry) o.geometry.dispose();
+        if (o.material) {
+          const mats = Array.isArray(o.material) ? o.material : [o.material];
+          mats.forEach((m) => {
+            if (m.map) m.map.dispose();
+            m.dispose();
+          });
+        }
+      });
+      if (envRT) envRT.dispose();
+      renderer.dispose();
+    }
+    window.addEventListener('beforeunload', disposeAllResources);
+
+    // === 12. 初始化組裝三站（載入 1:1 YK610XE-10 完整 5 件式手臂與三類空間光圈） ===
+    async function init() {
+      try {
+        const [chassisObj, armBaseT, armLink1T, armWorkEndT, armZRodT, armGripperT, flexT, feedT, ngT, ccdT] = await Promise.all([
+          loadObjMtl('機箱', { metalness: 0.62, roughness: 0.34 }),
+          loadObjMtl('手臂底座', { metalness: 0.46, roughness: 0.34 }),
+          loadObjMtl('手臂軸1', { metalness: 0.48, roughness: 0.30 }),
+          loadObjMtl('手臂工作端', { metalness: 0.46, roughness: 0.30 }),
+          loadObjMtl('手臂z軸', { metalness: 0.85, roughness: 0.18 }),
+          loadObjMtl('手臂夾頭', { metalness: 0.62, roughness: 0.28 }),
+          loadObjMtl('FF140-V1', { metalness: 0.42, roughness: 0.36 }),
+          loadObjMtl('震動送料台', { metalness: 0.45, roughness: 0.4 }),
+          loadObjMtl('NG區', { metalness: 0.35, roughness: 0.5 }),
+          loadObjMtl('CCD', { metalness: 0.5, roughness: 0.35 })
+        ]);
+
+        chassisObj.scale.setScalar(CHASSIS_MM_TO_CM);
+        chassisObj.updateMatrixWorld(true);
+        const cBox = new THREE.Box3().setFromObject(chassisObj);
+        const cC = new THREE.Vector3(); cBox.getCenter(cC);
+        chassisObj.position.set(-cC.x, -cC.y, -cBox.min.z);
+        chassisGroup.add(chassisObj);
+        DECK_Z_CM = cBox.max.z - cBox.min.z;
+        upperDeckRoot.position.set(0, 0, DECK_Z_CM);
+        registerInspectable(chassisGroup, {
+          id: 'chassis', name: '下層鋁擠型機箱（200×200×102 cm）',
+          getState: () => '結構承載中',
+          getAction: () => '支撐上層三站工作區，內部預留電控／電源空間'
+        });
+
+        const normBottomCenter = (tpl) => {
+          const clone = tpl.clone(true);
+          const b = new THREE.Box3().setFromObject(clone);
+          const c = new THREE.Vector3(); b.getCenter(c);
+          clone.position.set(-c.x, -c.y, -b.min.z);
+          const wrap = new THREE.Group(); wrap.add(clone);
+          return wrap;
+        };
+
+        for (const cfg of STATIONS_CFG) {
+          const stRoot = new THREE.Group();
+          upperDeckRoot.add(stRoot);
+
+          const armGrp = new THREE.Group();
+          armGrp.position.set(cfg.arm.x, cfg.arm.y, 0);
+          armGrp.rotation.z = cfg.arm.rotZ;
+
+          const baseMesh = armBaseT.clone(true);
+          armGrp.add(baseMesh);
+
+          const j1Pivot = new THREE.Group();
+          j1Pivot.position.set(0, 0, SCARA_SPEC.j1Z);
+          const link1Mesh = armLink1T.clone(true);
+          j1Pivot.add(link1Mesh);
+          armGrp.add(j1Pivot);
+
+          const j2Pivot = new THREE.Group();
+          j2Pivot.position.set(0, SCARA_SPEC.L1, SCARA_SPEC.j2RelZ);
+          const workEndMesh = armWorkEndT.clone(true);
+          j2Pivot.add(workEndMesh);
+          j1Pivot.add(j2Pivot);
+
+          const headZSlide = new THREE.Group();
+          j2Pivot.add(headZSlide);
+
+          const suctionTip = new THREE.Group();
+          suctionTip.position.set(0, SCARA_SPEC.L2, (SCARA_SPEC.suctionBaseZ + cfg.safeZOffset) - (SCARA_SPEC.j1Z + SCARA_SPEC.j2RelZ));
+          const gripperMesh = armGripperT.clone(true);
+          suctionTip.add(gripperMesh);
+          const zRodMesh = armZRodT.clone(true);
+          zRodMesh.position.z = SCARA_SPEC.gripperHeight;
+          suctionTip.add(zRodMesh);
+
+          // 空間 1：手臂夾頭／取放工位狀態光圈（隨夾頭同步移動，外徑 3.2~5.4 cm）
+          const space1Halo = createSpaceHalo({
+            id: `${cfg.id}_space1`,
+            title: `${cfg.id} 空間1·夾頭`,
+            innerR: 3.2, outerR: 5.4,
+            labelOffset: [0, 0, 7.2],
+            labelSize: [14.5, 3.6]
+          });
+          space1Halo.root.position.set(0, 0, 0.8);
+          suctionTip.add(space1Halo.root);
+
+          headZSlide.add(suctionTip);
+          stRoot.add(armGrp);
+
+          const vibPivot = normBottomCenter(flexT);
+          vibPivot.position.set(cfg.vib.x, cfg.vib.y, 0);
+          vibPivot.rotation.z = cfg.vib.rotZ;
+          stRoot.add(vibPivot);
+
+          const feedPivot = normBottomCenter(feedT);
+          feedPivot.position.set(cfg.feeder.x, cfg.feeder.y, 0);
+          feedPivot.rotation.z = cfg.feeder.rotZ;
+          stRoot.add(feedPivot);
+
+          const ccd1Group = new THREE.Group();
+          const ccd1Mesh = normBottomCenter(ccdT);
+          ccd1Mesh.scale.setScalar(0.62);
+          ccd1Mesh.rotation.x = Math.PI;
+          ccd1Group.add(ccd1Mesh);
+          ccd1Group.position.set(cfg.vib.x, cfg.vib.y, state.ccd1Z);
+          ccd1Group.rotation.z = cfg.vib.rotZ;
+          stRoot.add(ccd1Group);
+
+          const ccd1FovGroup = buildCcd1FovGuide(cfg);
+          updateCcd1FovGuide(ccd1FovGroup, state.ccd1Z);
+          stRoot.add(ccd1FovGroup);
+
+          const ccd2 = normBottomCenter(ccdT);
+          ccd2.scale.setScalar(0.65);
+          ccd2.position.set(cfg.ccd2.x, cfg.ccd2.y, 0);
+          const ccd2Mat = new THREE.MeshStandardMaterial({ color: 0x22d3ee, emissive: 0x22d3ee, emissiveIntensity: 0.7 });
+          const ringLed = new THREE.Mesh(new THREE.TorusGeometry(3.4, 0.35, 10, 28), ccd2Mat);
+          ringLed.position.set(cfg.ccd2.x, cfg.ccd2.y, SURFACE_TOP_Z.ccd2GlassTop);
+          stRoot.add(ccd2); stRoot.add(ringLed);
+
+          // 空間 2：CCD2 檢測空間狀態光圈（外徑加大 6.2~9.2 cm）
+          const space2Halo = createSpaceHalo({
+            id: `${cfg.id}_space2`,
+            title: `${cfg.id} 空間2·CCD2`,
+            innerR: 6.2, outerR: 9.2,
+            labelOffset: [0, 0, 7.0],
+            labelSize: [15.5, 3.8]
+          });
+          space2Halo.root.position.set(cfg.ccd2.x, cfg.ccd2.y, SURFACE_TOP_Z.ccd2GlassTop + 0.25);
+          stRoot.add(space2Halo.root);
+
+          const ngPivot = normBottomCenter(ngT);
+          ngPivot.position.set(cfg.ng.x, cfg.ng.y, 0);
+          stRoot.add(ngPivot);
+
+          const initSol = solveStationIK(cfg, cfg.vib.x, cfg.vib.y);
+          const stObj = {
+            cfg, j1Pivot, j2Pivot, headZSlide, suctionTip, vibPivot, ccd1Group, ccd1FovGroup, ccd2Mat,
+            space1Halo, space2Halo, space1Status: 'FREE', space2Status: 'FREE',
+            dialReservedSlot: null,
+            solidParts: [
+              { role: 'base', name: '底座', mesh: baseMesh },
+              { role: 'link1', name: '軸1', mesh: link1Mesh },
+              { role: 'workEnd', name: '工作端', mesh: workEndMesh },
+              { role: 'zRod', name: 'Z軸', mesh: zRodMesh },
+              { role: 'gripper', name: '夾頭', mesh: gripperMesh }
+            ],
+            stage: 'IDLE', stageTime: 0, okCount: 0, ngCount: 0,
+            trayPart: null, trayPickX: cfg.vib.x, trayPickY: cfg.vib.y, trayFaceUp: true,
+            carriedPart: null, ccd2Part: null, isNg: false, vibActive: false, ngFallStartZ: 19.2,
+            fk: { j1: initSol.j1, j2: initSol.j2, zDrop: 0 },
+            segStart: { j1: initSol.j1, j2: initSol.j2, zDrop: 0 },
+            segEnd: { j1: initSol.j1, j2: initSol.j2, zDrop: 0 }
+          };
+          stationRuntimes.push(stObj);
+
+          // 註冊所有可點擊 3D 物件（含 5 段手臂拆件與空間光圈）
+          for (const part of stObj.solidParts) {
+            registerInspectable(part.mesh, {
+              id: `${cfg.id}_${part.role}`,
+              name: `${cfg.label} — 手臂${part.name}（YK610XE-10）`,
+              getState: () => `${stObj.stage}｜空間1:${SPACE_STYLE[stObj.space1Status].label}｜空間2:${SPACE_STYLE[stObj.space2Status].label}`,
+              getAction: () => STAGE_LABELS_ZH[stObj.stage] || stObj.stage
+            });
+          }
+          registerInspectable(space1Halo.ringWrap, {
+            id: `${cfg.id}_sp1_halo`,
+            name: `${cfg.id} 空間 1（手臂夾頭／取放空間）`,
+            getState: () => `${SPACE_STYLE[stObj.space1Status].label}（${stObj.carriedPart ? '夾持料件中' : '空夾'}）`,
+            getAction: () => STAGE_LABELS_ZH[stObj.stage] || stObj.stage
+          });
+          registerInspectable(space2Halo.ringWrap, {
+            id: `${cfg.id}_sp2_halo`,
+            name: `${cfg.id} 空間 2（CCD2 瑕疵檢測空間）`,
+            getState: () => `${SPACE_STYLE[stObj.space2Status].label}（${stObj.ccd2Part ? (stObj.isNg ? 'NG 瑕疵件' : 'OK 預檢件待放') : '空台可用'}）`,
+            getAction: () => stObj.stage === 'CCD2_INSPECT' ? '正在執行表面瑕疵光學檢測' : (stObj.ccd2Part ? '承載已預檢 OK 料件，等待空間 3 格位空位' : '空間 2 可用，允許手臂立即從 FF140-V1 吸取正面料件')
+          });
+          registerInspectable(ccd1Group, {
+            id: `${cfg.id}_ccd1`,
+            name: `${cfg.id} 一號 CCD（上方正反面辨識）`,
+            getState: () => `高度 Z=${state.ccd1Z.toFixed(1)} cm（WD ${(state.ccd1Z - 9.3 - FF140_V1_SPEC.floorZCm).toFixed(1)} cm）｜${stObj.trayFaceUp ? '檢出正向（可立即吸取）' : '檢出反面（觸發微震翻面）'}`,
+            getAction: () => stObj.vibActive
+              ? '監控 FF140-V1 翻正中（FOV 13.2×11.3 cm 全覆蓋 12.09×10.19 cm）'
+              : '俯拍 FF140-V1 料盤，正向即刻通知本站手臂吸取（不互等）'
+          });
+          registerInspectable(ccd2, {
+            id: `${cfg.id}_ccd2`,
+            name: `${cfg.id} 二號 CCD（空間 2 檢測台）`,
+            getState: () => `${SPACE_STYLE[stObj.space2Status].label}｜${stObj.ccd2Part ? (stObj.isNg ? '檢出 NG 瑕疵' : '已預檢 OK 待取') : '空台待機'}`,
+            getAction: () => stObj.stage === 'CCD2_INSPECT' ? '正在執行表面瑕疵光學檢測' : (stObj.ccd2Part ? '承載已判定 OK 料件等待空間 3 空位' : '空位就緒，等待手臂送入正面料件')
+          });
+          registerInspectable(vibPivot, {
+            id: `${cfg.id}_vib`,
+            name: `${cfg.id} FF140-V1 柔性振動盤（17.4×12.4×10.35 cm）`,
+            getState: () => stObj.vibActive ? '水平微震翻面中（內底面 Z=7.35 cm）' : (stObj.trayFaceUp ? '正面料件待吸取（CCD1 確認）' : '反面料件待翻面'),
+            getAction: () => stObj.vibActive ? '驅動水平微震翻正反面料件（孔距 16.0×10.6 cm）' : '透明高邊料盤承載 18×12×8.5mm 隨機料件，貼底零穿模、吸取即補料'
+          });
+          registerInspectable(ngPivot, {
+            id: `${cfg.id}_ng`,
+            name: `${cfg.id} NG 區盒體`,
+            getState: () => `累計收集 NG：${stObj.ngCount} 顆`,
+            getAction: () => stObj.stage === 'NG_AIR_DROP' ? '接收手臂自 Safe Z 高空直接釋放之瑕疵件' : '待機接收高空釋放 NG 料件'
+          });
+        }
+
+        // 套用光圈設定並啟動三臂獨立排程；啟動時不預選物件，僅於使用者實際點擊觸及 3D 物件時才顯示狀態
+        applyHaloSettings();
+        state.selectedInfo = null;
+        modelsReady = true;
+        bootstrapIndependentStations();
+        updateSelectedInspector(true);
+      } catch (err) {
+        console.error(err);
+        elStatusBar.textContent = `Load Error: ${err.message}`;
+      }
+    }
+
+    // === 13. 主動畫迴圈（三臂各自獨立排程 + 非阻塞 45° 分度盤 + 氣壓缸壓合） ===
+    const clock = new THREE.Clock();
+    let frames = 0, fpsAcc = 0;
+
+    function animate() {
+      requestAnimationFrame(animate);
+      const dt = Math.min(clock.getDelta(), 0.05);
+      state.simTime += dt;
+
+      if (modelsReady && !state.estop && state.mode === 'AUTO') {
+        // 1) 三台手臂各自獨立推進：不互等、只檢查目標空間（CCD1 正向立即吸取！）
+        for (const st of stationRuntimes) {
+          if (st.stage === 'IDLE' || st.stage === 'WAIT_SPACE3') {
+            decideArmNextAction(st);
+            continue;
+          }
+
+          const dur = (ARM_STAGE_DUR[st.stage] ?? 0.36) / state.speed;
+          st.stageTime += dt;
+          if (st.stageTime < 0) continue;
+          const p = Math.min(1.0, st.stageTime / dur);
+          const s = quinticEase(p);
+
+          st.fk.j1 = st.segStart.j1 + (st.segEnd.j1 - st.segStart.j1) * s;
+          st.fk.j2 = st.segStart.j2 + (st.segEnd.j2 - st.segStart.j2) * s;
+          st.fk.zDrop = st.segStart.zDrop + (st.segEnd.zDrop - st.segStart.zDrop) * s;
+
+          if (st.stage === 'NG_AIR_DROP' && st.carriedPart) {
+            const endZ = getPartCenterZ(SURFACE_TOP_Z.ngBinFloorTop, 0);
+            st.carriedPart.position.z = st.ngFallStartZ + (endZ - st.ngFallStartZ) * (p * p);
+          }
+          if (p >= 1.0) advanceArmStage(st);
+        }
+
+        // 2) 氣壓缸壓合機構（0° 工位獨立判斷：分度盤靜止且 3 層未結合立即壓合）
+        if (!state.dialRotating) {
+          const pressSlot = getSlotAtWorldAngleIdx(PRESS_SLOT_ANGLE_IDX);
+          if (state.pressPhase === 'DONE' && !pressSlot.bonded && pressSlot.parts.length === 3) {
+            state.pressPhase = 'DOWN';
+            state.pressTimer = 0;
+            pushLog('[氣壓缸0°] 空間3 滿3層，立即下壓結合！');
+          }
+        }
+        if (state.pressPhase !== 'DONE') {
+          state.pressTimer += dt * state.speed;
+          if (state.pressPhase === 'DOWN') {
+            const p = Math.min(1.0, state.pressTimer / 0.38);
+            pressPistonGroup.position.z = PRESS_TOP_Z + (PRESS_DOWN_Z - PRESS_TOP_Z) * quinticEase(p);
+            if (p >= 1.0) { state.pressPhase = 'HOLD'; state.pressTimer = 0; pressHeadMat.emissive.setHex(0x22c55e); pressHeadMat.emissiveIntensity = 0.85; }
+          } else if (state.pressPhase === 'HOLD') {
+            if (state.pressTimer >= 0.32) {
+              const pressSlot = getSlotAtWorldAngleIdx(PRESS_SLOT_ANGLE_IDX);
+              pressSlot.bonded = true;
+              pressSlot.parts.forEach((m) => m.material.color.setHex(0x22c55e));
+              state.pressPhase = 'UP'; state.pressTimer = 0;
+            }
+          } else if (state.pressPhase === 'UP') {
+            const p = Math.min(1.0, state.pressTimer / 0.32);
+            pressPistonGroup.position.z = PRESS_DOWN_Z + (PRESS_TOP_Z - PRESS_DOWN_Z) * quinticEase(p);
+            if (p >= 1.0) { pressHeadMat.emissive.setHex(0xd97706); pressHeadMat.emissiveIntensity = 0.25; state.pressPhase = 'DONE'; }
+          }
+        }
+
+        // 3) 非阻塞 45° 分度盤排程：僅在無手臂預約／進入分度盤且氣壓缸復歸、且本輪可放工位皆已放妥時步進 45°
+        //    （步進期間三台手臂仍可自由在 FF140-V1 / CCD2 / NG 獨立吸取與檢測，完全不阻塞！）
+        if (!state.dialRotating) {
+          const anyArmUsingDial = stationRuntimes.some((st) => st.dialReservedSlot !== null || DIAL_PHYSICAL_STAGES.has(st.stage));
+          const anySlotStillEligible = stationRuntimes.some((st) => stationHasEligibleSlot(st));
+          const pressSlot = getSlotAtWorldAngleIdx(PRESS_SLOT_ANGLE_IDX);
+          const pressNeeded = !pressSlot.bonded && pressSlot.parts.length === 3;
+
+          if (!anyArmUsingDial && !anySlotStillEligible && !pressNeeded && state.pressPhase === 'DONE') {
+            state.dialRotating = true;
+            state.dialProgress = 0;
+            state.dialStartAngle = state.dialCurAngle;
+            state.dialEndAngle = state.dialCurAngle - Math.PI / 4; // 嚴格 45°
+            requestFsmBadge('INDEXING', 'INDEX +45° 步進', 'warn');
+          }
+        } else {
+          state.dialProgress = Math.min(1.0, state.dialProgress + (dt * state.speed) / 0.52);
+          state.dialCurAngle = state.dialStartAngle + (state.dialEndAngle - state.dialStartAngle) * quinticEase(state.dialProgress);
+          indexRotor.rotation.z = state.dialCurAngle;
+          if (state.dialProgress >= 1.0) {
+            state.dialStep++;
+            state.dialRotating = false;
+            // 出料工位 (-45°) 自動清除已完成壓合的 3 層成品並釋放為綠燈空位
+            const unloadSlot = getSlotAtWorldAngleIdx(UNLOAD_SLOT_ANGLE_IDX);
+            if (unloadSlot.bonded && unloadSlot.parts.length > 0) {
+              unloadSlot.parts.forEach((m) => { indexRotor.remove(m); m.material.dispose(); });
+              unloadSlot.parts = [];
+              unloadSlot.bonded = false;
+              state.totalAssembled++;
+              pushLog(`[出料-45°] ${unloadSlot.label} 清除成品（總完成 #${state.totalAssembled}）`);
+            }
+            requestFsmBadge('INDEPENDENT', 'INDEPENDENT 3-ARM', 'safe');
+            updateStatsUI();
+          }
+        }
+
+        for (const st of stationRuntimes) {
+          st.j1Pivot.rotation.z = THREE.MathUtils.degToRad(st.fk.j1);
+          st.j2Pivot.rotation.z = THREE.MathUtils.degToRad(st.fk.j2);
+          st.headZSlide.position.z = -st.fk.zDrop;
+          const vx = (state.showVib && st.vibActive) ? Math.sin(state.simTime * 55 + st.cfg.idx) * 0.22 : 0;
+          st.vibPivot.position.set(st.cfg.vib.x + vx, st.cfg.vib.y, 0);
+          if (st.trayPart) {
+            st.trayPart.position.x = st.trayPickX + vx;
+          }
+        }
+      }
+
+      machineRoot.updateMatrixWorld(true);
+      runPhysicalCollisionCheck();
+      flushDebouncedBadges();
+      updateAllSpaceHalos();
+      updateSelectedInspector();
+      controls.update();
+      renderer.render(scene, camera);
+
+      frames++; fpsAcc += dt;
+      if (fpsAcc >= 0.5 && modelsReady) {
+        const fps = Math.round(frames / fpsAcc);
+        const mem = renderer.info.memory;
+        elStatusBar.textContent = `${fps} FPS | Geo:${mem.geometries} Tex:${mem.textures} | Step:${state.dialStep}×45° | 總完成:${state.totalAssembled}`;
+        frames = 0; fpsAcc = 0;
+      }
+    }
+
+    window.addEventListener('resize', () => {
+      camera.aspect = window.innerWidth / window.innerHeight;
+      camera.updateProjectionMatrix();
+      renderer.setSize(window.innerWidth, window.innerHeight);
+    });
+
+    init();
+    animate();
+  </script>
+</body>
+</html>
